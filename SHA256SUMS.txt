@@ -1,0 +1,2 @@
+ad3d0c33911e21c50b3c2558b9147f9cd3714b6b6ea4e8e4da152666ca9f0da2  inspection-platform-windows-x64.zip
+68b704913118a80ff5ea5a3121be19d25b81f7e54f6d6f72dd5c8e3400f96f7c  inspection-camera-windows-x64.zip
