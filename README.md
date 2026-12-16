@@ -2,7 +2,7 @@
 
 多台电脑各接一台相机，自动上传到同一台接收电脑。操作员在原版看板里查看实时画面、历史照片、传感器读数和零件检测结果。
 
-[下载完整交付包](https://github.com/showfaker1/inspection-platform/releases/download/v2.0.0/inspection-platform-windows-x64.zip) · [下载相机采集端](https://github.com/showfaker1/inspection-platform/releases/download/v2.0.0/inspection-camera-windows-x64.zip) · [部署指南](docs/数据库与阿里云OSS配置.md) · [接口索引](docs/接口索引.md)
+[下载完整交付包](https://github.com/showfaker1/inspection-platform/raw/861f25beab25f7ad0fa928592b846e784f6db9b4/inspection-platform-windows-x64.zip) · [下载相机采集端](https://github.com/showfaker1/inspection-platform/raw/861f25beab25f7ad0fa928592b846e784f6db9b4/inspection-camera-windows-x64.zip) · [部署指南](docs/数据库与阿里云OSS配置.md) · [接口索引](docs/接口索引.md)
 
 ## 一、现在的系统架构
 
@@ -42,13 +42,15 @@
 
 | 文件 | 用途 |
 |---|---|
-| [完整交付包 ZIP](https://github.com/showfaker1/inspection-platform/releases/download/v2.0.0/inspection-platform-windows-x64.zip) | 接收端使用。含前后端源码、数据库建表逻辑、采集程序、离线依赖、说明和原版前端参考文件 |
-| [相机采集端 ZIP](https://github.com/showfaker1/inspection-platform/releases/download/v2.0.0/inspection-camera-windows-x64.zip) | 分发给每台连接相机的电脑。设备令牌单独配置 |
+| [完整交付包 ZIP](https://github.com/showfaker1/inspection-platform/raw/861f25beab25f7ad0fa928592b846e784f6db9b4/inspection-platform-windows-x64.zip) | 接收端使用。含前后端源码、数据库建表逻辑、采集程序、离线依赖、说明和原版前端参考文件 |
+| [相机采集端 ZIP](https://github.com/showfaker1/inspection-platform/raw/861f25beab25f7ad0fa928592b846e784f6db9b4/inspection-camera-windows-x64.zip) | 分发给每台连接相机的电脑。设备令牌单独配置 |
 | [数据库与阿里云 OSS 配置](docs/数据库与阿里云OSS配置.md) | 数据库选择、局域网部署、OSS 配置、试用额度和费用估算 |
 | [架构与源码导读 HTML](https://github.com/showfaker1/inspection-platform/raw/refs/heads/main/docs/架构与源码导读.html) | 下载后用浏览器打开，可离线搜索接口、函数、表名和源码。完整包中也有该文件 |
 | [逐文件说明](docs/逐文件说明.md) | 了解项目目录、每个文件的职责与维护入口 |
 | [架构与调用流程](docs/架构与调用流程.md) | 追踪请求从控制器、服务层到仓储和数据库的过程 |
 | [接口说明](docs/后端与设备接口.md) · [接口索引](docs/接口索引.md) | 设备上报格式、查询参数、权限和控制器位置 |
+
+[下载 SHA-256 校验清单](https://github.com/showfaker1/inspection-platform/raw/861f25beab25f7ad0fa928592b846e784f6db9b4/SHA256SUMS.txt) · [查看全部发布文件](https://github.com/showfaker1/inspection-platform/tree/downloads-v2.0.0)
 
 两个 ZIP 都包含 `SHA256SUMS.txt`。请使用原始发布包进行分发，避免将运行过的目录、实际数据库、设备令牌或云密钥发给其他人。
 
