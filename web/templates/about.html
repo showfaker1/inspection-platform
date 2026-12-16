@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>软件简介 · 航空零部件 3D 智能检测中心</title>
+<style>
+    :root{--bg:#050a14;--text:#e6efff;--sub:#8ba5c9;--accent:#4fb6ff;--accent2:#22e0d0;
+          --bad:#ff6b7d;--good:#3ee089;--warn:#ffd166}
+    *{margin:0;padding:0;box-sizing:border-box;font-family:"Microsoft YaHei","Segoe UI",sans-serif}
+    body{background:radial-gradient(1000px 620px at 50% -10%,rgba(40,96,180,.32),transparent 62%),var(--bg);
+         color:var(--text);min-height:100vh;padding:14px 16px 46px}
+    .wrap{max-width:1200px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+
+    .hero{position:relative;border-radius:16px;padding:34px 30px;overflow:hidden;
+          background:linear-gradient(160deg,rgba(20,38,66,.92),rgba(6,13,25,.96));
+          border:1px solid rgba(34,211,238,.22);text-align:center}
+    .hero::after{content:"";position:absolute;inset:0;pointer-events:none;
+        background:radial-gradient(circle at 50% 0%,rgba(34,211,238,.16),transparent 60%)}
+    .hero h1{font-size:28px;letter-spacing:6px;font-weight:600;
+        background:linear-gradient(90deg,#eaf4ff,#8fd0ff 55%,#5ff0e2);
+        -webkit-background-clip:text;background-clip:text;color:transparent}
+    .hero .en{font-size:9.5px;letter-spacing:3px;color:#4f6d92;font-family:Consolas,monospace;margin-top:8px}
+    .hero .desc{margin-top:18px;font-size:14px;line-height:2;color:#b9cee6;max-width:760px;margin-left:auto;margin-right:auto}
+    .tags{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:20px}
+    .tags span{padding:5px 12px;border-radius:20px;font-size:11.5px;letter-spacing:.5px;
+        color:#9fd8ff;background:rgba(79,182,255,.10);border:1px solid rgba(79,182,255,.28)}
+
+    .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+    @media (max-width:1000px){.grid{grid-template-columns:repeat(2,1fr)}}
+    .f{padding:18px 16px;border-radius:12px;background:rgba(255,255,255,.03);
+        border:1px solid rgba(120,170,255,.12);transition:all .18s}
+    .f:hover{border-color:rgba(34,211,238,.45);background:rgba(34,211,238,.06);transform:translateY(-2px)}
+    .f .ic{font-size:20px;margin-bottom:8px}
+    .f b{display:block;font-size:13.5px;color:#dbeaff;margin-bottom:6px;letter-spacing:.5px}
+    .f p{font-size:11.5px;line-height:1.85;color:#7e9cbf}
+
+    .card{border-radius:14px;padding:20px 22px;background:linear-gradient(165deg,rgba(20,34,58,.9),rgba(7,14,26,.96));
+          border:1px solid rgba(34,211,238,.14)}
+    .card h2{font-size:13px;letter-spacing:2px;color:#9fc4ea;font-weight:600;margin-bottom:14px;
+             display:flex;align-items:center;gap:8px}
+    .card h2::before{content:"";width:3px;height:13px;border-radius:2px;
+                     background:linear-gradient(180deg,var(--accent),var(--accent2))}
+
+    .stack{display:flex;flex-wrap:wrap;gap:8px}
+    .stack code{padding:5px 10px;border-radius:7px;font-size:11.5px;font-family:Consolas,monospace;
+        color:#a9d6ff;background:rgba(79,182,255,.08);border:1px solid rgba(79,182,255,.2)}
+
+    .timeline{display:flex;flex-direction:column;gap:0}
+    .tl{display:flex;gap:14px;padding:9px 0}
+    .tl .v{min-width:58px;font-family:Consolas,monospace;font-size:12px;color:#5ff0e2}
+    .tl .c{font-size:12.5px;color:#b9cee6;line-height:1.8}
+    .tl + .tl{border-top:1px dashed rgba(120,170,255,.12)}
+
+    .note{font-size:11.5px;color:#5f7ba6;text-align:center;line-height:1.9}
+
+    /* ===== 小屏适配 ===== */
+    @media (max-width:760px){
+        body{padding:10px 10px 30px}
+        .wrap{gap:10px}
+        .card{padding:14px 12px}
+        .sum{grid-template-columns:repeat(2,1fr) !important}
+        .stats{grid-template-columns:repeat(2,1fr) !important}
+    }
+</style>
+</head>
+<body>
+<div class="wrap">
+    {% include "nav.html" %}
+
+    <div class="hero">
+        <h1>航空零部件 3D 智能检测中心</h1>
+        <div class="en">AEROSPACE COMPONENT INSPECTION CELL · {{ user.station }}</div>
+        <div class="desc">
+            平台按工位接收相机画面、传感器读数和零件检测结果，
+            支持六面图归档、三维模型查看、缺陷标注与报告下载。<br>
+            {% if demo %}当前为模拟模式，演示数据仅供联调。{% else %}检测结论由设备上报或人工录入，只有照片的零件显示为待判定。{% endif %}
+        </div>
+        <div class="tags">
+            <span>3D 模型</span><span>六面图归档</span><span>缺陷标注</span>
+            <span>多相机预览</span><span>PDF 检测报告</span><span>工位隔离</span>
+            <span>手动备份</span><span>传感器数据</span>
+        </div>
+    </div>
+
+    <div class="grid">
+        <div class="f"><div class="ic">🛰️</div><b>相机预览</b><p>登录后可切换本工位的相机，查看最新快照或连续上传的画面。关闭预览不影响设备上传。</p></div>
+        <div class="f"><div class="ic">📸</div><b>六面图采集</b><p>按零件编号和视角归档照片。使用六面连拍时，请按提示转动零件，确保相机持续上传新画面。</p></div>
+        <div class="f"><div class="ic">🧊</div><b>3D 模型查看</b><p>支持 GLB 模型，自动旋转、暂停、左右转 60°、复位，可拖动自由查看。</p></div>
+        <div class="f"><div class="ic">🔍</div><b>缺陷标注</b><p>双击六面图，打开标注模式后拖动画框。保存后可在照片上查看缺陷位置。</p></div>
+        <div class="f"><div class="ic">📄</div><b>检测报告</b><p>优先下载已上传的 PDF。未上传时，系统根据检测记录、归档照片和标注生成 A4 报告。</p></div>
+        <div class="f"><div class="ic">🗂️</div><b>工作面板</b><p>按待检 / 检测中 / 已完成三栏自动归类，点开即可处理。</p></div>
+        <div class="f"><div class="ic">🔐</div><b>账号与工位</b><p>账号绑定工位。管理员可查看账号信息、维护人员名单和导出本工位备份。</p></div>
+        <div class="f"><div class="ic">💾</div><b>手动备份</b><p>在个人中心的“数据与备份”页创建并下载 ZIP，保存本工位的业务记录和归档素材。</p></div>
+    </div>
+
+    <div class="card">
+        <h2>技术构成</h2>
+        <div class="stack">
+            <code>Python</code><code>FastAPI</code><code>Jinja2</code>
+            <code>SQLAlchemy</code><code>three.js</code><code>Chart.js</code>
+            <code>ReportLab</code><code>Pillow</code><code>SSE</code>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>使用说明</h2>
+        <div class="timeline">
+            <div class="tl"><div class="v">接入</div><div class="c">在个人中心的“设备接入”页查看上传接口。相机和传感器使用管理员分配的设备令牌。</div></div>
+            <div class="tl"><div class="v">状态</div><div class="c">相机和传感器超过 30 秒未更新时显示离线。历史快照或读数仅供参考。</div></div>
+            <div class="tl"><div class="v">统计</div><div class="c">合格率按已判定零件计算。今日统计按北京时间的建档日期归类。</div></div>
+            <div class="tl"><div class="v">查询</div><div class="c">主页面可切换近期零件。查询更早的记录，请在数据库中按编号或名称搜索。</div></div>
+        </div>
+    </div>
+
+    <div class="note">
+        数据由服务端保存，归档素材可按部署配置存入本地存储或阿里云 OSS。<br>
+        本页为软件介绍，点击导航中间名称可随时回到这里
+    </div>
+</div>
+</body>
+</html>

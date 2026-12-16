@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+*.log
+*.sqlite*
+backend/.env
+deploy/cloud.env
+backend/instance/
+client/camera.ini
+client/device-token.txt
+simulation/
+web/dist/
+.pytest_cache/

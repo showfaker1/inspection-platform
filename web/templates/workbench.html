@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>工作面板 · 航空零部件 3D 智能检测中心</title>
+<style>
+    :root{--bg:#060b15;--text:#e6efff;--sub:#8ba5c9;--accent:#4fb6ff;--accent2:#22e0d0;
+          --bad:#ff6b7d;--good:#3ee089;--warn:#ffd166}
+    *{margin:0;padding:0;box-sizing:border-box;font-family:"Microsoft YaHei","Segoe UI",sans-serif}
+    body{background:radial-gradient(900px 560px at 12% -10%,rgba(40,96,180,.26),transparent 62%),var(--bg);
+         color:var(--text);min-height:100vh;padding:14px 16px 40px}
+    .wrap{max-width:1200px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+    .board{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+    @media (max-width:1100px){.board{grid-template-columns:1fr}}
+    .col{border-radius:12px;background:linear-gradient(165deg,rgba(22,37,62,.9),rgba(8,15,27,.96));
+         border:1px solid rgba(34,211,238,.14);display:flex;flex-direction:column;min-height:320px}
+    .col-head{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid rgba(34,211,238,.10)}
+    .col-head b{font-size:13.5px;letter-spacing:1.5px;color:#dbeaff}
+    .col-head em{font-style:normal;font-size:11px;color:#5f7ba6;margin-left:auto}
+    .dot{width:8px;height:8px;border-radius:50%}
+    .dot.wait{background:#ffd166;box-shadow:0 0 8px #ffd166}
+    .dot.doing{background:#4fb6ff;box-shadow:0 0 8px #4fb6ff}
+    .dot.done{background:#3ee089;box-shadow:0 0 8px #3ee089}
+    .col-body{padding:10px;display:flex;flex-direction:column;gap:8px;overflow:auto;max-height:66vh}
+    .item{padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.035);
+          border:1px solid rgba(120,170,255,.12);display:flex;align-items:center;gap:10px}
+    .item:hover{border-color:rgba(79,182,255,.45);background:rgba(79,182,255,.07)}
+    .item .id{font-family:Consolas,monospace;font-size:14px;color:#8fd0ff;min-width:56px}
+    .item .nm{font-size:13px;color:#dbeaff;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .item .meta{font-size:11px;color:#5f7ba6;white-space:nowrap}
+    .item a{padding:4px 9px;border-radius:6px;font-size:11.5px;text-decoration:none;color:#a9c6e8;
+            background:rgba(255,255,255,.05);border:1px solid rgba(120,170,255,.16)}
+    .item a:hover{background:rgba(79,182,255,.18);color:#eaf5ff}
+    .empty{color:#5f7ba6;font-size:12.5px;padding:16px;text-align:center}
+    .sum{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+    .sum div{padding:12px;border-radius:10px;background:rgba(255,255,255,.03);border:1px solid rgba(120,170,255,.10);text-align:center}
+    .sum em{display:block;font-style:normal;font-size:11px;color:#7e9cbf;margin-bottom:5px}
+    .sum b{font-size:20px;color:#dbeaff}
+
+    /* ===== 小屏适配 ===== */
+    @media (max-width:760px){
+        body{padding:10px 10px 30px}
+        .wrap{gap:10px}
+        .card{padding:14px 12px}
+        .sum{grid-template-columns:repeat(2,1fr) !important}
+        .stats{grid-template-columns:repeat(2,1fr) !important}
+    }
+</style>
+</head>
+<body>
+<div class="wrap">
+    {% include "nav.html" %}
+
+    <div style="display:flex;justify-content:flex-end">
+        <a href="/part/new" style="padding:9px 18px;border-radius:9px;text-decoration:none;font-size:13px;
+           font-weight:600;color:#04121f;background:linear-gradient(90deg,#4fb6ff,#22e0d0)">＋ 新建零件</a>
+    </div>
+
+    <div class="sum">
+        <div><em>待检</em><b>{{ todo|length }}</b></div>
+        <div><em>检测中</em><b>{{ doing|length }}</b></div>
+        <div><em>已完成</em><b>{{ done|length }}</b></div>
+        <div><em>合计（最近 500 件）</em><b>{{ todo|length + doing|length + done|length }}</b></div>
+    </div>
+
+    <div class="board">
+        <div class="col">
+            <div class="col-head"><span class="dot wait"></span><b>待检</b><em>暂无照片</em></div>
+            <div class="col-body">
+                {% for p in todo %}
+                <div class="item">
+                    <span class="id">#{{ p.pid }}</span>
+                    <span class="nm">{{ p.name or '—' }}</span>
+                    <span class="meta">无图</span>
+                    <a href="/?pid={{ p.pid }}">打开</a>
+                </div>
+                {% else %}
+                <div class="empty">没有待检零件</div>
+                {% endfor %}
+            </div>
+        </div>
+
+        <div class="col">
+            <div class="col-head"><span class="dot doing"></span><b>检测中</b><em>已有照片</em></div>
+            <div class="col-body">
+                {% for p in doing %}
+                <div class="item">
+                    <span class="id">#{{ p.pid }}</span>
+                    <span class="nm">{{ p.name or '—' }}</span>
+                    <span class="meta">{{ p.pics }}图{% if p.model %} · 3D{% endif %}</span>
+                    <a href="/?pid={{ p.pid }}">打开</a>
+                </div>
+                {% else %}
+                <div class="empty">还没有进行中的零件</div>
+                {% endfor %}
+            </div>
+        </div>
+
+        <div class="col">
+            <div class="col-head"><span class="dot done"></span><b>已完成</b><em>已有检测结果</em></div>
+            <div class="col-body">
+                {% for p in done %}
+                <div class="item">
+                    <span class="id">#{{ p.pid }}</span>
+                    <span class="nm">{{ p.name or '—' }}</span>
+                    <span class="meta">{% if p.boxes %}{{ p.boxes }}框{% endif %}{% if p.report %} · 报告{% endif %}</span>
+                    <a href="/?pid={{ p.pid }}">打开</a>
+                    <a href="/report/{{ p.pid }}.pdf">PDF</a>
+                </div>
+                {% else %}
+                <div class="empty">还没有完成的零件</div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+</div>
+</body>
+</html>

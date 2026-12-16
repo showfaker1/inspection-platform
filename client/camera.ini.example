@@ -1,0 +1,18 @@
+# 复制为 camera.ini。每台电脑各放一份，另将接收端分配的工位令牌放在同目录
+# 的 device-token.txt 中，也可通过环境变量 INSPECT_TOKEN 提供，后者优先。
+[camera]
+# 改成接收电脑的实际私网地址。HTTP 使用明文传输，仅适用于可信局域网。
+server = http://192.168.1.20:8090
+# 在一个看板展示的电脑使用同一工位，每台电脑使用不同的相机编号。
+station = ST-03
+camera_id = PC-01
+# 本机 USB 相机通常为 0。网络相机可填 RTSP 地址，含凭据时使用 @CAMERA_RTSP
+# 并在本机环境变量 CAMERA_RTSP 中填写完整的 RTSP 地址。
+source = 0
+# 定时归档采用的视角，可选 front、back、left、right、top、bottom。
+side = front
+# 每次预览上传的目标间隔，单位为秒。超过 30 秒可能导致看板判为离线。
+interval = 1
+# 首帧即存，此后按秒归档独立的待判定照片。设为 0 时只更新预览。
+# 全天运行时每分钟一次约产生 1440 条记录，请按存储空间调整。
+archive_seconds = 60

@@ -1,0 +1,99 @@
+name: inspection
+
+x-runtime: &runtime
+  init: true
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  tmpfs:
+    - /tmp:rw,nosuid,nodev,noexec,size=256m,mode=1777
+
+services:
+  api:
+    <<: *runtime
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: api
+    expose:
+      - "8765"
+    environment:
+      INSPECT_MODE: cloud
+      INSPECT_STORAGE: oss
+      INSPECT_DATA: /var/lib/inspection
+      DATABASE_URL: "${DATABASE_URL:?Set DATABASE_URL in cloud.env}"
+      INSPECT_ADMIN: "${INSPECT_ADMIN:-admin}"
+      INSPECT_ADMIN_PASSWORD: "${INSPECT_ADMIN_PASSWORD:?Set initial admin password}"
+      INSPECT_ADMIN_KEY: "${INSPECT_ADMIN_KEY:-}"
+      INSPECT_ALLOW_REGISTER: "${INSPECT_ALLOW_REGISTER:-0}"
+      INSPECT_SESSION_SECONDS: "${INSPECT_SESSION_SECONDS:-43200}"
+      INSPECT_STATION: "${INSPECT_STATION:-ST-03}"
+      INSPECT_DEVICE_STATION: "${INSPECT_STATION:-ST-03}"
+      INSPECT_TOKEN: "${INSPECT_TOKEN:?Set a unique device token}"
+      INSPECT_STATION_TOKENS: "${INSPECT_STATION_TOKENS:?Set station token mapping in cloud.env}"
+      OSS_REGION: "${OSS_REGION:?Set OSS region}"
+      OSS_BUCKET: "${OSS_BUCKET:?Set private OSS bucket}"
+      OSS_PREFIX: "${OSS_PREFIX:-inspection}"
+      OSS_ENDPOINT: "${OSS_ENDPOINT:-}"
+      OSS_ACCESS_KEY_ID: "${OSS_ACCESS_KEY_ID:?Set OSS access key ID}"
+      OSS_ACCESS_KEY_SECRET: "${OSS_ACCESS_KEY_SECRET:?Set OSS access key secret}"
+      OSS_SESSION_TOKEN: "${OSS_SESSION_TOKEN:-}"
+    volumes:
+      - state:/var/lib/inspection
+      - type: bind
+        source: "${RDS_CA_FILE:?Set absolute host path to the RDS CA bundle}"
+        target: /run/certs/rds-ca.pem
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import http.client,json,sys;
+          c=http.client.HTTPConnection('127.0.0.1',8765,timeout=5);
+          c.request('GET','/health');
+          r=c.getresponse();
+          d=json.load(r);
+          sys.exit(0 if r.status==200 and d.get('ok') and d.get('mode')=='cloud' and
+          d.get('database')=='postgresql' and d.get('storage')=='oss' else 1)
+      interval: 20s
+      timeout: 8s
+      retries: 5
+      start_period: 30s
+
+  web:
+    <<: *runtime
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: web
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      INSPECT_PUBLIC_ORIGIN: "${INSPECT_PUBLIC_ORIGIN:?Set the external HTTPS origin}"
+      INSPECT_API_ORIGIN: http://api:8765
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import http.client,os,sys,urllib.parse;
+          public=urllib.parse.urlsplit(os.environ['INSPECT_PUBLIC_ORIGIN']);
+          c=http.client.HTTPConnection('127.0.0.1',8080,timeout=5);
+          c.request('GET','/health',headers={'Host':public.netloc});
+          sys.exit(0 if public.scheme=='https' and c.getresponse().status==200 else 1)
+      interval: 20s
+      timeout: 8s
+      retries: 5
+
+volumes:
+  state:

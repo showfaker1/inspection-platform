@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>设备接入 · 航空零部件 3D 智能检测中心</title>
+<style>
+    :root{--bg:#060b15;--text:#e6efff;--sub:#8ba5c9;--accent:#4fb6ff;--accent2:#22e0d0;
+          --bad:#ff6b7d;--good:#3ee089;--warn:#ffd166}
+    *{margin:0;padding:0;box-sizing:border-box;font-family:"Microsoft YaHei","Segoe UI",sans-serif}
+    body{background:radial-gradient(900px 560px at 12% -10%,rgba(40,96,180,.26),transparent 62%),var(--bg);
+         color:var(--text);min-height:100vh;padding:14px 16px 40px}
+    .wrap{max-width:1200px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+    .card{border-radius:12px;padding:18px 20px;background:linear-gradient(165deg,rgba(22,37,62,.94),rgba(8,15,27,.97));
+          border:1px solid rgba(34,211,238,.16)}
+    .card h2{font-size:13px;letter-spacing:2px;color:#9fc4ea;font-weight:600;margin-bottom:14px;
+             display:flex;align-items:center;gap:8px}
+    .card h2::before{content:"";width:3px;height:13px;border-radius:2px;
+                     background:linear-gradient(180deg,var(--accent),var(--accent2))}
+    .kv{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+    @media (max-width:900px){.kv{grid-template-columns:repeat(2,1fr)}}
+    .kv div{padding:12px;border-radius:10px;background:rgba(255,255,255,.03);
+            border:1px solid rgba(120,170,255,.10)}
+    .kv em{display:block;font-style:normal;font-size:11px;color:#7e9cbf;margin-bottom:5px}
+    .kv b{font-size:15px;color:#dbeaff}
+    .kv b.ok{color:#8df3bd}
+    .kv b.off{color:#ffb3bd}
+    code{padding:2px 7px;border-radius:5px;font-family:Consolas,monospace;font-size:12px;
+         color:#a9d6ff;background:rgba(79,182,255,.08);border:1px solid rgba(79,182,255,.2)}
+    .tok{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px}
+    .tok code{font-size:14px;letter-spacing:1px;color:#ffd166}
+    table{width:100%;border-collapse:collapse;font-size:12.5px}
+    th,td{padding:9px 10px;text-align:left;border-bottom:1px solid rgba(120,160,220,.10)}
+    th{font-size:11.5px;color:#9fbcdd;font-weight:600}
+    td{color:#d7e6fa}
+    td code{background:transparent;border:0;color:#8fd0ff}
+    .hint{font-size:11.5px;color:#6f8fb6;line-height:1.9;margin-top:10px}
+    .btn{padding:8px 16px;border-radius:8px;cursor:pointer;font-size:12.5px;border:0;font-weight:600;
+         color:#04121f;background:linear-gradient(90deg,#4fb6ff,#22e0d0);text-decoration:none;display:inline-block}
+</style>
+</head>
+<body>
+<div class="wrap">
+    {% include "nav.html" %}
+
+    <div class="card">
+      <h2>设备与平台接口</h2>
+      <div class="hint">当前工位 <b>{{ station }}</b>。设备请求须携带 Authorization 头，格式为 Bearer 加设备令牌。令牌由部署管理员分配，网页不显示密钥。浏览器使用登录 Session，接口自动按账号隔离。</div>
+    </div>
+    <div class="card">
+      <h2>可用接口</h2>
+      <table><thead><tr><th>方法</th><th>路径</th><th>用途</th></tr></thead>
+      <tbody>{% for method, path, desc in endpoints %}<tr><td>{{ method }}</td><td><code>{{ path }}</code></td><td>{{ desc }}</td></tr>{% endfor %}</tbody></table>
+      <div class="hint">相机上传时以零件编号和视角关联同一件零件。只有最新画面时可省略这两个字段。传感器按设备标识归档。</div>
+    </div>
+</div></body></html>

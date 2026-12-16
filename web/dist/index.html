@@ -1,0 +1,1985 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>航空零部件 3D 智能检测中心</title>
+    <script src="/static/lib/chart.umd.js"></script>
+    <script src="/static/lib/chartjs-plugin-datalabels.min.js"></script>
+    <script src="/static/lib/three.min.js"></script>
+    <script src="/static/lib/GLTFLoader.js"></script>
+    <style>
+        :root{
+            --bg:#060b15;
+            --panel-a:rgba(23,37,62,.86);
+            --panel-b:rgba(11,19,34,.92);
+            --line:rgba(96,146,224,.16);
+            --text:#e6efff;
+            --sub:#8ba5c9;
+            --accent:#4fb6ff;
+            --accent2:#22e0d0;
+            --good:#3ee089;
+            --bad:#ff6b7d;
+            --warn:#ffd166;
+        }
+        *{margin:0;padding:0;box-sizing:border-box;font-family:"Microsoft YaHei","Segoe UI",sans-serif}
+        html,body{height:100%}
+        body{
+            background:
+                radial-gradient(1200px 700px at 15% -10%, rgba(40,96,180,.28), transparent 65%),
+                radial-gradient(900px 600px at 95% 110%, rgba(20,140,160,.18), transparent 60%),
+                var(--bg);
+            color:var(--text);
+            overflow:hidden;
+            -webkit-font-smoothing:antialiased;
+        }
+        body::after{
+            content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+            background-image:linear-gradient(rgba(90,150,230,.05) 1px,transparent 1px),
+                             linear-gradient(90deg,rgba(90,150,230,.05) 1px,transparent 1px);
+            background-size:46px 46px;
+            mask-image:radial-gradient(circle at 50% 40%,#000 30%,transparent 85%);
+            -webkit-mask-image:radial-gradient(circle at 50% 40%,#000 30%,transparent 85%);
+        }
+        .app{position:relative;z-index:1;height:100%;display:flex;flex-direction:column;padding:12px 14px 14px;gap:12px}
+
+        .topbar{
+            flex:0 0 auto;height:52px;display:flex;align-items:center;gap:18px;
+            padding:0 16px;border-radius:12px;
+            background:linear-gradient(90deg,rgba(24,40,68,.9),rgba(12,22,40,.75));
+            border:1px solid var(--line);
+            box-shadow:0 8px 26px -14px #000;
+        }
+        .brand{display:flex;align-items:center;gap:10px;min-width:0}
+        .brand .dot{width:8px;height:8px;border-radius:50%;background:var(--accent2);
+            box-shadow:0 0 10px var(--accent2);animation:pulse 2.2s ease-in-out infinite;flex:0 0 auto}
+        @keyframes pulse{0%,100%{opacity:.35;transform:scale(.85)}50%{opacity:1;transform:scale(1.15)}}
+        .brand h1{
+            font-size:19px;font-weight:600;letter-spacing:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+            background:linear-gradient(90deg,#eaf4ff,#8fd0ff 60%,#5ff0e2);
+            -webkit-background-clip:text;background-clip:text;color:transparent;
+        }
+        .chips{display:flex;gap:10px;margin-left:auto}
+        .chip{display:flex;align-items:baseline;gap:7px;padding:5px 12px;border-radius:8px;
+            background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06)}
+        .chip em{font-style:normal;font-size:11px;color:var(--sub);letter-spacing:1px}
+        .chip b{font-size:16px;font-variant-numeric:tabular-nums;letter-spacing:.5px}
+        .chip b.ok{color:var(--good)}
+        .chip b.ng{color:var(--bad)}
+        .chip b.hi{color:var(--warn)}
+        .statsbar{height:auto;padding:7px 14px;gap:12px;justify-content:flex-end}
+        .clock{font-size:13px;letter-spacing:1px;color:var(--sub);
+            font-variant-numeric:tabular-nums;padding-left:14px;border-left:1px solid rgba(255,255,255,.08)}
+
+        .grid-wrap{
+            flex:1 1 auto;min-height:0;
+            display:grid;
+            grid-template-columns:1.05fr 1.55fr .88fr;
+            grid-template-rows:1fr 1.32fr;
+            gap:12px;
+        }
+        .panel{
+            position:relative;display:flex;flex-direction:column;min-height:0;min-width:0;
+            padding:12px 14px 14px;border-radius:14px;overflow:hidden;
+            background:linear-gradient(158deg,var(--panel-a),var(--panel-b));
+            border:1px solid var(--line);
+            box-shadow:0 14px 34px -20px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.045);
+            animation:fade .5s ease both;
+        }
+        .panel::before{content:"";position:absolute;inset:0;pointer-events:none;
+            background:radial-gradient(130% 70% at 0% 0%,rgba(79,182,255,.10),transparent 58%)}
+        .panel:nth-child(2){animation-delay:.06s}
+        .panel:nth-child(3){animation-delay:.12s}
+        .panel:nth-child(4){animation-delay:.18s}
+        .panel:nth-child(5){animation-delay:.24s}
+        .panel:nth-child(6){animation-delay:.3s}
+        @keyframes fade{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+        .panel-head{display:flex;align-items:center;gap:8px;flex:0 0 auto;margin-bottom:10px}
+        .panel-head i{width:3px;height:14px;border-radius:2px;flex:0 0 auto;
+            background:linear-gradient(180deg,var(--accent),var(--accent2));
+            box-shadow:0 0 8px rgba(79,182,255,.65)}
+        .panel-head h2{font-size:14px;font-weight:600;letter-spacing:1.5px;color:#cfe4ff}
+        .panel-head span{margin-left:auto;font-size:11px;color:var(--sub);letter-spacing:.5px}
+
+        .monitor{
+            flex:1 1 auto;position:relative;min-height:0;border-radius:10px;overflow:hidden;
+            background:
+                repeating-linear-gradient(0deg,rgba(70,130,210,.055) 0 1px,transparent 1px 3px),
+                radial-gradient(circle at 50% 55%,rgba(30,90,170,.35),rgba(3,9,20,.95) 72%);
+            border:1px solid rgba(79,182,255,.16);
+            display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;
+        }
+        .monitor .c{position:absolute;width:16px;height:16px;border:2px solid rgba(79,182,255,.55)}
+        .monitor .c1{top:8px;left:8px;border-right:0;border-bottom:0}
+        .monitor .c2{top:8px;right:8px;border-left:0;border-bottom:0}
+        .monitor .c3{bottom:8px;left:8px;border-right:0;border-top:0}
+        .monitor .c4{bottom:8px;right:8px;border-left:0;border-top:0}
+        .monitor::after{
+            content:"";position:absolute;left:0;right:0;height:2px;
+            background:linear-gradient(90deg,transparent,rgba(79,182,255,.85),transparent);
+            animation:scan 4s linear infinite;
+        }
+        @keyframes scan{0%{top:2%;opacity:0}12%{opacity:1}88%{opacity:1}100%{top:96%;opacity:0}}
+        .monitor .m-title{font-size:16px;color:#9dc4ff;letter-spacing:2px}
+        .monitor .m-sub{font-size:12px;color:#5f7ba6;letter-spacing:1px}
+
+        .six-wrap{
+            flex:1 1 auto;min-height:0;
+            display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(2,1fr);gap:8px;
+        }
+        .face{
+            position:relative;border-radius:10px;overflow:hidden;
+            background:rgba(255,255,255,.035);
+            border:1px solid rgba(130,180,255,.13);
+            display:flex;align-items:center;justify-content:center;
+            transition:border-color .25s,background .25s,transform .25s;
+        }
+        .face:hover{background:rgba(79,182,255,.09);border-color:rgba(79,182,255,.4);transform:translateY(-1px)}
+        .face img{max-width:92%;max-height:92%;object-fit:contain;border-radius:6px}
+        .face .tag{
+            position:absolute;left:6px;bottom:6px;padding:2px 7px;border-radius:5px;
+            font-size:11px;letter-spacing:1px;color:#bcd8ff;
+            background:rgba(4,12,26,.72);border:1px solid rgba(120,170,255,.18);
+        }
+
+        .info{flex:1 1 auto;min-height:0;overflow:auto;padding-right:4px;font-size:13px;line-height:1.9}
+        .row{display:flex;gap:8px;padding:5px 0;border-bottom:1px dashed rgba(120,160,220,.10)}
+        .row:last-child{border-bottom:0}
+        .row .k{flex:0 0 auto;min-width:64px;color:var(--sub);letter-spacing:.5px}
+        .row .v{color:#dfeafb;word-break:break-all}
+        .row .v.ok{color:var(--good);font-weight:600}
+        .row .v.ng{color:var(--bad);font-weight:600}
+
+        .chart-stack{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:10px}
+        .chart-card{
+            flex:1 1 0;min-height:0;display:flex;flex-direction:column;
+            padding:8px 10px 6px;border-radius:12px;
+            background:rgba(255,255,255,.028);
+            border:1px solid rgba(120,170,255,.10);
+        }
+        .chart-card h3{font-size:12px;font-weight:600;letter-spacing:1px;color:#a9c6e8;
+            display:flex;align-items:center;gap:6px}
+        .chart-card h3 i{width:5px;height:5px;border-radius:50%;background:var(--accent);box-shadow:0 0 6px var(--accent)}
+        .canvas-box{flex:1 1 auto;min-height:0;position:relative}
+        .canvas-box canvas{position:absolute;inset:0;width:100%!important;height:100%!important}
+        .chart-meta{flex:0 0 auto;font-size:11px;color:var(--sub);letter-spacing:.5px;text-align:center;padding-top:2px}
+        .chart-meta b{color:#dbe9ff;font-variant-numeric:tabular-nums}
+
+        .model{flex:1 1 auto;min-height:0;position:relative;border-radius:10px;overflow:hidden;
+            background:radial-gradient(circle at 50% 45%,#12263f,#050a14 78%);
+            border:1px solid rgba(79,182,255,.14)}
+        #modelCanvas{display:block;width:100%;height:100%}
+        .model-tip{
+            position:absolute;top:10px;left:10px;padding:4px 10px;border-radius:6px;
+            font-size:11px;letter-spacing:.5px;color:#b6d6ff;
+            background:rgba(4,12,26,.7);border:1px solid rgba(120,170,255,.18);
+        }
+        .model-tip b{color:#fff;font-weight:600}
+
+
+
+
+
+        .chip{white-space:nowrap}
+        .clock{flex:0 0 auto;white-space:nowrap}
+        .topbar{gap:12px}
+        .chip em,.chip b{white-space:nowrap}
+        .chips{gap:8px;min-width:0;overflow:hidden}
+        .brand{min-width:0;flex:1 1 auto}
+
+
+
+
+
+
+        .snap-row{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin-top:10px}
+        .snap-btn{
+            padding:4px 9px;border-radius:7px;cursor:pointer;font-size:11.5px;
+            color:#a9c6e8;background:rgba(255,255,255,.05);border:1px solid rgba(120,170,255,.18);
+            transition:all .15s;
+        }
+        .snap-btn:hover{background:rgba(34,224,208,.16);border-color:rgba(34,224,208,.5);color:#eaf5ff}
+
+
+
+
+        /* ================= 科技风升级 ================= */
+        body::before{
+            content:"";position:fixed;inset:-10%;pointer-events:none;z-index:0;
+            background:
+                radial-gradient(circle at 50% 46%, rgba(34,211,238,.16) 0 22%, transparent 23%),
+                radial-gradient(circle at 50% 46%, rgba(34,211,238,.11) 0 34%, transparent 35%),
+                radial-gradient(circle at 50% 46%, rgba(34,211,238,.08) 0 47%, transparent 48%),
+                conic-gradient(from 0deg at 50% 46%, transparent 0 78%, rgba(34,211,238,.07) 84%, transparent 90%);
+            mask-image:radial-gradient(circle at 50% 46%, #000 0 55%, transparent 78%);
+            -webkit-mask-image:radial-gradient(circle at 50% 46%, #000 0 55%, transparent 78%);
+            animation:bgSpin 60s linear infinite;
+        }
+        @keyframes bgSpin{to{transform:rotate(360deg)}}
+
+        .panel{border-radius:10px}
+        .panel::before,.panel::after{
+            width:16px;height:16px;border-color:rgba(34,211,238,.55);
+            box-shadow:0 0 10px rgba(34,211,238,.22);
+        }
+        .panel::before{top:6px;left:6px;border-width:2px 0 0 2px}
+        .panel::after{bottom:6px;right:6px;border-width:0 2px 2px 0}
+        .panel-head{border-bottom:1px solid rgba(34,211,238,.10);padding-bottom:8px}
+        .panel-head h2{text-shadow:0 0 14px rgba(79,182,255,.35)}
+
+        /* 顶栏 HUD 斜切 */
+        .topbar{position:relative;border-radius:8px;overflow:hidden}
+        .topbar::before,.topbar::after{
+            content:"";position:absolute;top:0;width:86px;height:100%;pointer-events:none;
+            background:linear-gradient(90deg,rgba(34,211,238,.16),transparent);
+        }
+        .topbar::before{left:0}
+        .topbar::after{right:0;transform:scaleX(-1)}
+
+        /* C 位：3D 面板 */
+        .grid-wrap{grid-template-columns:1fr 1.85fr .92fr}
+        .model{overflow:hidden}
+        .hero-ring,.hero-ring2{
+            position:absolute;left:50%;top:50%;border-radius:50%;pointer-events:none;z-index:2;
+            transform:translate(-50%,-50%);
+        }
+        .hero-ring{
+            width:min(64%,420px);aspect-ratio:1;border:1px dashed rgba(34,211,238,.35);
+            animation:ringSpin 26s linear infinite;
+        }
+        .hero-ring2{
+            width:min(82%,540px);aspect-ratio:1;border:1px solid rgba(79,182,255,.12);
+            animation:ringSpin 44s linear infinite reverse;
+        }
+        @keyframes ringSpin{to{transform:translate(-50%,-50%) rotate(360deg)}}
+        .hero-scan{
+            position:absolute;left:6%;right:6%;height:2px;pointer-events:none;z-index:3;
+            background:linear-gradient(90deg,transparent,rgba(34,211,238,.85),transparent);
+            box-shadow:0 0 18px rgba(34,211,238,.6);
+            animation:heroScan 4.2s ease-in-out infinite;
+        }
+        @keyframes heroScan{
+            0%{top:12%;opacity:0}
+            12%{opacity:1}
+            88%{opacity:1}
+            100%{top:88%;opacity:0}
+        }
+        .hero-kpi{
+            position:absolute;right:12px;top:10px;z-index:4;text-align:right;pointer-events:none;
+        }
+        .hero-kpi .id{
+            font-family:Consolas,monospace;font-size:22px;letter-spacing:1px;color:#dff2ff;
+            text-shadow:0 0 18px rgba(79,182,255,.8);
+        }
+        .hero-kpi .st{
+            display:inline-block;margin-top:4px;padding:2px 9px;border-radius:5px;font-size:11px;
+            letter-spacing:1px;
+        }
+        .hero-kpi .st.ok{color:#8df3bd;background:rgba(62,224,137,.12);border:1px solid rgba(62,224,137,.4)}
+        .hero-kpi .st.ng{color:#ffb3bd;background:rgba(255,107,125,.12);border:1px solid rgba(255,107,125,.4)}
+        .hero-label{
+            position:absolute;right:12px;bottom:10px;z-index:4;pointer-events:none;
+            font-family:Consolas,monospace;font-size:10px;letter-spacing:2.4px;color:#5f9ec9;
+        }
+
+        /* ================= 3D 工具条 ================= */
+        .model{position:relative}
+        .model-tools{
+            position:absolute;left:10px;bottom:10px;display:flex;gap:6px;z-index:5;
+        }
+        .model-tools button{
+            padding:4px 9px;border-radius:7px;cursor:pointer;font-size:11.5px;letter-spacing:.5px;
+            color:#a9c6e8;background:rgba(6,14,28,.78);border:1px solid rgba(96,150,220,.35);
+            transition:all .15s;backdrop-filter:blur(4px);white-space:nowrap;
+        }
+        .model-tools button:hover{background:rgba(79,182,255,.22);color:#eaf5ff;border-color:rgba(79,182,255,.7)}
+        .model-tools button.on{color:#8ff3e6;border-color:rgba(34,224,208,.55);background:rgba(10,40,40,.75)}
+
+        /* ================= 缺陷标注 ================= */
+        .vbox{position:relative;display:inline-block;max-width:96%;max-height:96%;line-height:0}
+        .vbox img{display:block;max-width:100%;max-height:62vh;border-radius:8px}
+        .vover{position:absolute;inset:0;cursor:crosshair;touch-action:none}
+        .vrect{position:absolute;border:2px solid #ff5b6b;background:rgba(255,91,107,.12);
+            border-radius:2px;cursor:pointer}
+        .vrect span{position:absolute;top:-18px;left:-1px;font-size:10px;color:#ffd7db;
+            background:rgba(120,20,30,.85);padding:1px 5px;border-radius:3px;white-space:nowrap}
+        .vdraft{position:absolute;border:2px dashed #ffd166;background:rgba(255,209,102,.10)}
+        .annot-bar{display:flex;gap:8px;align-items:center;margin-left:8px}
+        .abtn{padding:5px 10px;border-radius:7px;cursor:pointer;font-size:11.5px;color:#cfe4ff;
+            background:rgba(255,255,255,.05);border:1px solid rgba(120,170,255,.18)}
+        .abtn:hover{background:rgba(79,182,255,.16)}
+        .abtn.on{background:rgba(255,91,107,.18);border-color:rgba(255,91,107,.55);color:#ffd7db}
+        .thumb{position:relative}
+        .thumb .dot{position:absolute;top:4px;right:4px;width:7px;height:7px;border-radius:50%;
+            background:#ff5b6b;box-shadow:0 0 6px #ff5b6b}
+
+        /* ================= 上传区 ================= */
+        .upload-zone{
+            margin-top:16px;border:1.5px dashed rgba(96,150,220,.35);border-radius:12px;
+            padding:16px;text-align:center;cursor:pointer;transition:all .18s;
+            background:rgba(79,182,255,.04);
+        }
+        .upload-zone:hover,.upload-zone.over{
+            border-color:rgba(79,182,255,.8);background:rgba(79,182,255,.10);
+        }
+        .uz-title{font-size:13.5px;color:#cfe4ff;letter-spacing:1px;margin-bottom:6px}
+        .uz-sub{font-size:11.5px;color:#6f8fb6;line-height:1.8}
+        .uz-list{margin-top:10px;font-size:12px;color:#9fc4ea;text-align:left;line-height:1.8}
+        .uz-list .ok{color:#8df3bd}
+        .uz-list .err{color:#ffb3bd}
+        .uz-bar{margin-top:10px;height:3px;border-radius:2px;background:rgba(255,255,255,.08);overflow:hidden;display:none}
+        .uz-bar.on{display:block}
+        .uz-bar i{display:block;height:100%;width:30%;background:linear-gradient(90deg,#4fb6ff,#22e0d0);
+            animation:uzMove 1.1s linear infinite}
+        @keyframes uzMove{0%{margin-left:-30%}100%{margin-left:100%}}
+
+        /* ================= 零件切换 ================= */
+        .partnav{display:flex;align-items:center;gap:5px;margin-left:auto}
+        .part-search{
+            width:78px;height:22px;border-radius:6px;font-size:11px;padding:0 7px;
+            color:#cfe4ff;background:rgba(255,255,255,.05);border:1px solid rgba(120,170,255,.16);
+            outline:none;
+        }
+        .part-search::placeholder{color:#5f7ba6}
+        .partnav button{
+            width:22px;height:22px;border-radius:6px;cursor:pointer;line-height:1;
+            color:#a9c6e8;background:rgba(255,255,255,.05);border:1px solid rgba(120,170,255,.16);
+            font-size:13px;transition:all .15s;padding:0;
+        }
+        .partnav button:hover{background:rgba(79,182,255,.2);color:#eaf5ff}
+        .partnav select{
+            max-width:110px;height:22px;border-radius:6px;font-size:11px;padding:0 6px;
+            color:#cfe4ff;background:rgba(255,255,255,.05);border:1px solid rgba(120,170,255,.16);
+            outline:none;cursor:pointer;
+        }
+        .partnav select option{background:#0d1826;color:#cfe4ff}
+        .empty-guide{padding:18px;text-align:center;color:#6f8fb6;font-size:12.5px;line-height:2}
+        .empty-guide b{color:#8fd0ff;font-weight:500}
+
+        /* ================= 用户区 ================= */
+        .userbox{display:flex;align-items:center;gap:9px;padding-left:14px;margin-left:2px;
+            border-left:1px solid rgba(255,255,255,.08);flex:0 0 auto}
+        .u-avatar{width:30px;height:30px;border-radius:9px;display:flex;align-items:center;justify-content:center;
+            font-size:14px;font-weight:600;color:#04121f;
+            background:linear-gradient(135deg,#4fb6ff,#22e0d0);box-shadow:0 4px 14px -6px rgba(79,182,255,.9)}
+        .u-meta{display:flex;flex-direction:column;line-height:1.25}
+        .u-meta b{font-size:12.5px;color:#dbeaff;letter-spacing:.5px;font-weight:600}
+        .u-meta em{font-style:normal;font-size:10px;color:#5f7ba6;letter-spacing:1px;font-family:Consolas,monospace}
+        .u-link{padding:5px 9px;border-radius:7px;font-size:11.5px;color:#a9c6e8;text-decoration:none;
+            background:rgba(255,255,255,.04);border:1px solid rgba(120,170,255,.14);transition:all .18s;white-space:nowrap}
+        .u-link:hover{background:rgba(79,182,255,.16);border-color:rgba(79,182,255,.4);color:#eaf5ff}
+
+        /* ================= 页面加载层 ================= */
+        .boot{
+            position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;
+            background:#060b15;transition:opacity .45s ease;overflow:hidden;
+        }
+        .boot.hide{opacity:0;pointer-events:none}
+        .boot-inner{width:min(560px,76vw);text-align:center}
+        .boot-part{display:flex;flex-direction:column;align-items:center;gap:6px;margin-bottom:18px}
+        .boot-part svg{filter:drop-shadow(0 0 14px rgba(34,211,238,.45))}
+        .boot-sweep{transform-origin:60px 60px;animation:sweep 1.6s linear infinite}
+        @keyframes sweep{to{transform:rotate(360deg)}}
+        .boot-logo{font-size:19px;letter-spacing:3px;color:#dbeaff;margin-bottom:6px}
+        .boot-sub{font-size:10px;letter-spacing:2.4px;color:#4f6d92;font-family:"Consolas",monospace;margin-bottom:26px}
+        .boot-track{height:3px;border-radius:2px;background:#101f33;overflow:hidden}
+        .boot-fill{height:100%;width:0;border-radius:2px;
+            background:linear-gradient(90deg,#2563eb,#22d3ee);
+            box-shadow:0 0 12px rgba(34,211,238,.6);transition:width .45s cubic-bezier(.4,0,.2,1)}
+        .boot-meta{display:flex;justify-content:space-between;margin-top:10px;
+            font-size:11px;letter-spacing:.6px;color:#5f7ba6;font-family:"Consolas",monospace}
+        .boot-meta b{color:#8fd0ff;font-weight:500}
+        .boot-scan{position:absolute;left:0;right:0;height:1px;background:linear-gradient(90deg,transparent,rgba(34,211,238,.55),transparent);
+            animation:bootScan 2.2s linear infinite}
+        @keyframes bootScan{0%{top:0;opacity:0}12%{opacity:1}100%{top:100%;opacity:0}}
+
+        /* ================= 航空工业风 ================= */
+        .brand{flex-direction:column;align-items:flex-start;justify-content:center;gap:2px}
+        .brand-sub{
+            font-size:9.5px;letter-spacing:2.6px;color:#5d7ea8;text-transform:uppercase;
+            white-space:nowrap;padding-left:18px;font-family:"Consolas",monospace;
+        }
+        .brand h1{font-size:18px;letter-spacing:3px}
+        .chip.meta{padding:4px 10px;background:rgba(79,182,255,.06);border-color:rgba(79,182,255,.18)}
+        .chip.meta em{font-size:10px}
+        .chip.meta b{font-size:13px;color:#bcd9ff;letter-spacing:.6px}
+        .badge{
+            display:flex;align-items:center;gap:6px;padding:4px 10px;border-radius:6px;
+            font-size:10.5px;letter-spacing:1.2px;font-family:"Consolas",monospace;
+            color:#8df3bd;background:rgba(62,224,137,.08);border:1px solid rgba(62,224,137,.28);
+        }
+        .badge::before{content:"";width:5px;height:5px;border-radius:50%;background:#3ee089;
+            box-shadow:0 0 7px #3ee089;animation:pulse 2s ease-in-out infinite}
+
+        /* 面板取景角 + 英文副标 */
+        .panel{position:relative}
+        .panel::before,.panel::after{
+            content:"";position:absolute;width:9px;height:9px;pointer-events:none;
+            border-color:rgba(79,182,255,.35);border-style:solid;z-index:2;
+        }
+        .panel::before{top:5px;left:5px;border-width:1px 0 0 1px}
+        .panel::after{bottom:5px;right:5px;border-width:0 1px 1px 0}
+        .panel-head h2 .en{
+            font-size:9px;letter-spacing:1.8px;color:#54759f;font-weight:400;
+            margin-left:8px;font-family:"Consolas",monospace;text-transform:uppercase;
+        }
+
+        /* 底部遥测条 */
+        .aero-telem{
+            flex:0 0 auto;height:26px;display:flex;align-items:center;gap:0;
+            padding:0 14px;border-radius:8px;overflow:hidden;
+            background:linear-gradient(90deg,rgba(16,28,48,.92),rgba(8,16,28,.85));
+            border:1px solid rgba(96,146,224,.14);
+            font-family:"Consolas",monospace;font-size:11px;letter-spacing:.6px;color:#6f8fb6;
+        }
+        .aero-telem .seg{display:flex;align-items:center;gap:6px;padding:0 14px;white-space:nowrap}
+        .aero-telem .run{white-space:nowrap}
+        .aero-telem .seg + .seg{border-left:1px solid rgba(96,146,224,.14)}
+        .aero-telem .seg span{color:#4f6d92}
+        .aero-telem .seg b{color:#a8c8ea;font-weight:500;font-variant-numeric:tabular-nums}
+        .aero-telem .seg b.ok{color:#5fe0a4}
+        .aero-telem .seg b.hi{color:#ffd166}
+        .aero-telem .sp{flex:1 1 auto}
+        .aero-telem .run{
+            display:flex;align-items:center;gap:6px;color:#5fe0a4;letter-spacing:1.4px;
+            padding-left:14px;border-left:1px solid rgba(96,146,224,.14);
+        }
+        .aero-telem .run::before{content:"";width:5px;height:5px;border-radius:50%;background:#3ee089;
+            box-shadow:0 0 8px #3ee089;animation:pulse 1.8s ease-in-out infinite}
+
+        /* ================= 摄像头 ================= */
+        .monitor{position:relative}
+        .monitor video.cam{
+            position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
+            opacity:0;transition:opacity .35s ease;background:#04080f;z-index:1;
+        }
+        .monitor video.cam.on{opacity:.94}
+        .monitor > .m-title, .monitor > .m-sub{position:relative;z-index:2;transition:opacity .25s}
+        .monitor.cam-live > .m-title, .monitor.cam-live > .m-sub{opacity:0}
+        .cam-bar{
+            position:absolute;left:10px;bottom:10px;z-index:3;display:flex;align-items:center;gap:8px;
+        }
+        .cam-btn{
+            padding:5px 11px;border-radius:7px;cursor:pointer;font-size:11.5px;letter-spacing:.5px;
+            color:#cfe4ff;background:rgba(6,14,28,.78);border:1px solid rgba(96,150,220,.45);
+            transition:all .18s;backdrop-filter:blur(4px);
+        }
+        .cam-btn:hover{background:rgba(79,182,255,.22);border-color:rgba(79,182,255,.7);color:#eaf5ff}
+        .cam-btn.live{color:#8df3bd;border-color:rgba(62,224,137,.55);background:rgba(10,40,28,.75)}
+        .cam-tip{font-size:11px;color:#7f9dc4;letter-spacing:.5px}
+        .cam-tip.warn{color:#ffb3bd}
+        .big-monitor video.cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1;opacity:.95}
+        .big-monitor .t, .big-monitor .s{position:relative;z-index:2;transition:opacity .25s}
+        .big-monitor.cam-live .t, .big-monitor.cam-live .s{opacity:0}
+
+        /* ================= 弹层 / 放大 ================= */
+        .zoomable{cursor:zoom-in}
+        .panel-hint{
+            margin-left:auto;font-size:11px;letter-spacing:.5px;color:#6e8cb4;
+            padding:2px 8px;border-radius:5px;border:1px dashed rgba(110,150,210,.28);
+            background:rgba(79,182,255,.05);white-space:nowrap;
+        }
+        .overlay{
+            position:fixed;inset:0;z-index:99;display:none;
+            background:rgba(2,6,14,.88);backdrop-filter:blur(8px);
+            -webkit-backdrop-filter:blur(8px);
+        }
+        .overlay.show{display:flex;align-items:center;justify-content:center;animation:ovIn .18s ease both}
+        @keyframes ovIn{from{opacity:0}to{opacity:1}}
+        .sheet{
+            position:relative;width:min(94vw,1240px);max-height:90vh;display:flex;flex-direction:column;
+            border-radius:16px;overflow:hidden;
+            background:linear-gradient(160deg,rgba(22,37,62,.99),rgba(7,14,26,.995));
+            border:1px solid rgba(96,146,224,.30);
+            box-shadow:0 40px 90px -34px #000,inset 0 1px 0 rgba(255,255,255,.05);
+            animation:sheetIn .2s ease both;
+        }
+        @keyframes sheetIn{from{opacity:0;transform:translateY(14px) scale(.985)}to{opacity:1;transform:none}}
+        .sheet-head{
+            flex:0 0 auto;display:flex;align-items:center;gap:10px;
+            padding:13px 18px;border-bottom:1px solid rgba(96,146,224,.16);
+            background:linear-gradient(90deg,rgba(30,50,82,.65),rgba(12,22,40,.3));
+        }
+        .sheet-head i{width:3px;height:15px;border-radius:2px;
+            background:linear-gradient(180deg,var(--accent),var(--accent2));box-shadow:0 0 8px rgba(79,182,255,.6)}
+        .sheet-head h3{font-size:15px;font-weight:600;letter-spacing:1.2px;color:#dbeaff}
+        .sheet-head .sub{margin-left:auto;font-size:11.5px;color:var(--sub);letter-spacing:.5px}
+        .sheet-close{
+            flex:0 0 auto;width:30px;height:30px;margin-left:8px;border-radius:8px;cursor:pointer;
+            display:flex;align-items:center;justify-content:center;
+            color:#a9c6e8;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);
+            transition:all .18s;
+        }
+        .sheet-close:hover{background:rgba(255,107,125,.18);color:#ffd7dd;border-color:rgba(255,107,125,.4)}
+        .sheet-body{flex:1 1 auto;min-height:0;overflow:auto;padding:16px 18px 20px}
+
+        /* 监控放大 */
+        .big-monitor{
+            height:min(66vh,560px);border-radius:12px;position:relative;overflow:hidden;
+            display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+            background:
+                repeating-linear-gradient(0deg,rgba(70,130,210,.06) 0 1px,transparent 1px 3px),
+                radial-gradient(circle at 50% 55%,rgba(30,90,170,.4),rgba(3,9,20,.96) 72%);
+            border:1px solid rgba(79,182,255,.20);
+        }
+        .big-monitor::after{
+            content:"";position:absolute;left:0;right:0;height:2px;
+            background:linear-gradient(90deg,transparent,rgba(79,182,255,.9),transparent);
+            animation:scan 4s linear infinite;
+        }
+        .big-monitor .t{font-size:22px;letter-spacing:4px;color:#9dc4ff}
+        .big-monitor .s{font-size:13px;letter-spacing:2px;color:#5f7ba6}
+        .big-monitor .c{position:absolute;width:26px;height:26px;border:2px solid rgba(79,182,255,.5)}
+        .big-monitor .c1{top:14px;left:14px;border-right:0;border-bottom:0}
+        .big-monitor .c2{top:14px;right:14px;border-left:0;border-bottom:0}
+        .big-monitor .c3{bottom:14px;left:14px;border-right:0;border-top:0}
+        .big-monitor .c4{bottom:14px;right:14px;border-left:0;border-top:0}
+
+        /* 图片浏览器 */
+        .viewer{display:flex;flex-direction:column;align-items:center;gap:12px}
+        .viewer-stage{
+            width:100%;height:min(62vh,540px);display:flex;align-items:center;justify-content:center;
+            border-radius:12px;background:radial-gradient(circle at 50% 50%,#0d1a2c,#04080f 75%);
+            border:1px solid rgba(96,146,224,.18);overflow:hidden;
+        }
+        .viewer-stage img{max-width:96%;max-height:96%;object-fit:contain;border-radius:8px}
+        .viewer-stage .empty{color:#5f7ba6;font-size:13px;letter-spacing:1px}
+        .viewer-bar{display:flex;align-items:center;gap:14px;font-size:12.5px;color:var(--sub)}
+        .vbtn{
+            width:34px;height:34px;border-radius:9px;cursor:pointer;user-select:none;
+            display:flex;align-items:center;justify-content:center;font-size:16px;
+            color:#cfe4ff;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);
+            transition:all .18s;
+        }
+        .vbtn:hover{background:rgba(79,182,255,.16);border-color:rgba(79,182,255,.45)}
+        .vname{min-width:64px;text-align:center;color:#dbeaff;letter-spacing:1px}
+        .viewer-dots{display:flex;gap:6px}
+        .vd{width:7px;height:7px;border-radius:50%;background:rgba(140,180,230,.28)}
+        .vd.on{background:var(--accent2);box-shadow:0 0 8px var(--accent2)}
+
+        /* 3D 放大 */
+        .model3d{
+            width:100%;height:min(70vh,600px);border-radius:12px;overflow:hidden;position:relative;
+            background:radial-gradient(circle at 50% 45%,#12263f,#04080f 78%);
+            border:1px solid rgba(79,182,255,.18);
+        }
+        .model3d canvas{display:block;width:100%;height:100%}
+        .model3d .tip{
+            position:absolute;left:12px;bottom:12px;padding:5px 10px;border-radius:7px;font-size:11.5px;
+            color:#b6d6ff;background:rgba(4,12,26,.72);border:1px solid rgba(120,170,255,.2);letter-spacing:.5px;
+        }
+
+        /* 详情 */
+        .kv{display:flex;flex-direction:column;gap:2px}
+        .kv .row{padding:8px 2px}
+        .stat-cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}
+        .stat-card{
+            padding:14px 12px;border-radius:12px;background:rgba(255,255,255,.035);
+            border:1px solid rgba(120,170,255,.12);text-align:center;
+        }
+        .stat-card em{display:block;font-style:normal;font-size:11px;color:var(--sub);letter-spacing:1px;margin-bottom:6px}
+        .stat-card b{font-size:26px;font-variant-numeric:tabular-nums}
+        .stat-card b.ok{color:var(--good)}
+        .stat-card b.ng{color:var(--bad)}
+        .stat-card b.hi{color:var(--warn)}
+        .mini-table{width:100%;border-collapse:collapse;font-size:12.5px}
+        .mini-table th,.mini-table td{padding:8px 10px;text-align:left;border-bottom:1px solid rgba(120,160,220,.10)}
+        .mini-table th{color:#9fbcdd;font-weight:600;letter-spacing:.5px;font-size:11.5px}
+        .mini-table td{color:#d7e6fa}
+        .mini-table tr:hover td{background:rgba(79,182,255,.06)}
+        .pill{display:inline-block;padding:1px 8px;border-radius:5px;font-size:11px}
+        .pill.ok{color:#8df3bd;background:rgba(62,224,137,.12);border:1px solid rgba(62,224,137,.3)}
+        .pill.ng{color:#ffb3bd;background:rgba(255,107,125,.12);border:1px solid rgba(255,107,125,.3)}
+        .thumb-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin:12px 0 4px}
+        .thumb{border-radius:8px;overflow:hidden;background:rgba(255,255,255,.03);
+            border:1px solid rgba(130,180,255,.14);aspect-ratio:1/1;display:flex;align-items:center;justify-content:center}
+        .thumb img{max-width:94%;max-height:94%;object-fit:contain}
+        .thumb span{font-size:10.5px;color:#5f7ba6}
+
+        ::-webkit-scrollbar{width:5px;height:5px}
+        ::-webkit-scrollbar-thumb{background:rgba(90,150,230,.4);border-radius:4px}
+        ::-webkit-scrollbar-track{background:transparent}
+
+        @media (max-width:1200px){
+            .grid-wrap{grid-template-columns:1fr 1fr;grid-template-rows:repeat(3,1fr)}
+        }
+    
+        /* ===== 不同宽度自适应 ===== */
+        @media (max-width:1400px){
+            .grid-wrap{grid-template-columns:1fr 1.55fr .92fr}
+            .hero-kpi .id{font-size:18px}
+        }
+        @media (max-width:1180px){
+            .grid-wrap{grid-template-columns:1fr 1.3fr .9fr;gap:10px}
+            .chips{gap:6px}
+            .chip{padding:4px 8px}
+            .chip em{font-size:10px}
+            .chip b{font-size:14px}
+            .aero-telem{font-size:10px}
+            .aero-telem .seg{padding:0 8px}
+        }
+        @media (max-width:980px){
+            body{overflow:auto}
+            .app{height:auto;min-height:100vh;padding:10px}
+            .grid-wrap{grid-template-columns:1fr 1fr;grid-template-rows:auto;gap:10px}
+            .panel{min-height:300px}
+            .aero-telem{height:auto;flex-wrap:wrap;padding:6px 10px;row-gap:4px}
+            .aero-telem .seg{border-left:0}
+            .statsbar{height:auto;flex-wrap:wrap;justify-content:flex-start;gap:8px;padding:8px 10px}
+            .statsbar .chips{flex-wrap:wrap}
+            .statsbar .clock{margin-left:auto}
+        }
+        @media (max-width:720px){
+            .grid-wrap{grid-template-columns:1fr}
+            .tn-brand .t{font-size:14px}
+            .panel{min-height:260px}
+        }
+</style>
+    <link rel="stylesheet" href="/static/bridge.css">
+    <script src="/static/bridge.js"></script>
+</head>
+<body>
+<div class="app">
+<div class="boot" id="boot">
+    <div class="boot-scan"></div>
+    <div class="boot-inner">
+        <div class="boot-part">
+            <svg viewBox="0 0 120 120" width="92" height="92">
+                <g fill="none" stroke="#22d3ee" stroke-width="2">
+                    <circle cx="60" cy="60" r="44" stroke="#e6f6ff" stroke-width="2.4"/>
+                    <circle cx="60" cy="60" r="26" stroke="#22d3ee" stroke-width="1.6" opacity=".75"/>
+                    <circle cx="60" cy="60" r="34" stroke="#22d3ee" stroke-width=".8" opacity=".45"/>
+                    <g id="bootBolts"></g>
+                    <path d="M60 34 v-8 M60 94 v-8 M26 60 h-8 M102 60 h-8" stroke="#ffd166" stroke-width="2"/>
+                    <circle cx="60" cy="60" r="44" stroke="#22d3ee" stroke-opacity=".9"
+                            stroke-dasharray="46 230" stroke-width="3" class="boot-sweep"/>
+                </g>
+            </svg>
+            <div class="boot-logo">航空零部件 3D 智能检测中心</div>
+        </div>
+        <div class="boot-sub">AEROSPACE COMPONENT INSPECTION CELL</div>
+        <div class="boot-track"><div class="boot-fill" id="bootBar"></div></div>
+        <div class="boot-meta">
+            <span id="bootText">正在初始化界面…</span>
+            <b><span id="bootPct">0</span>%</b>
+        </div>
+    </div>
+</div>
+
+    <!-- 通用导航：左右菜单以软件名为中心分列，点击名称进入简介 -->
+<style>
+    .aero-bg{position:fixed;inset:0;pointer-events:none;z-index:0;overflow:hidden}
+    .aero-bg svg{position:absolute;opacity:.07;fill:none;stroke:#7fd4ff;stroke-width:1.3}
+    .aero-bg .stars{
+        position:absolute;inset:0;opacity:.5;
+        background-image:
+            radial-gradient(1.4px 1.4px at 12% 22%, rgba(160,220,255,.55), transparent),
+            radial-gradient(1.2px 1.2px at 78% 14%, rgba(160,220,255,.45), transparent),
+            radial-gradient(1.6px 1.6px at 62% 68%, rgba(160,220,255,.35), transparent),
+            radial-gradient(1.2px 1.2px at 28% 78%, rgba(160,220,255,.4), transparent),
+            radial-gradient(1.2px 1.2px at 88% 52%, rgba(160,220,255,.35), transparent),
+            radial-gradient(1.1px 1.1px at 42% 36%, rgba(160,220,255,.3), transparent);
+    }
+    .aero-bg .rocket{left:-40px;bottom:-30px;width:260px;height:260px;transform:rotate(12deg)}
+    .aero-bg .sat{right:-30px;top:60px;width:230px;height:230px;transform:rotate(-14deg)}
+    .aero-bg .orbit{right:-120px;bottom:-140px;width:420px;height:420px;opacity:.05}
+
+    .topnav{
+        position:relative;z-index:6;display:flex;flex-direction:column;
+        background:linear-gradient(180deg,rgba(12,24,42,.92),rgba(6,14,26,.78));
+        border:1px solid rgba(34,211,238,.18);border-radius:10px;overflow:hidden;
+        box-shadow:0 10px 30px -18px #000, inset 0 1px 0 rgba(255,255,255,.05);
+    }
+    .tn-strip{
+        display:flex;align-items:center;gap:8px;padding:6px 14px;
+        border-bottom:1px solid rgba(34,211,238,.10);
+        font-family:Consolas,monospace;font-size:10px;letter-spacing:1.6px;color:#4f7ba6;
+    }
+    .tn-strip .sp{flex:1}
+    .tn-strip a{padding:3px 9px;border-radius:6px;font-size:11px;color:#a9c6e8;text-decoration:none;
+        background:rgba(255,255,255,.04);border:1px solid rgba(120,170,255,.14);font-family:"Microsoft YaHei",sans-serif;letter-spacing:.5px}
+    .tn-strip a:hover{background:rgba(79,182,255,.16);color:#eaf5ff}
+    .tn-user{display:flex;align-items:center;gap:7px;padding:2px 9px;border-radius:7px;
+        background:rgba(255,255,255,.04);border:1px solid rgba(120,170,255,.14)}
+    .tn-user b{font-size:11.5px;color:#dbeaff;font-family:"Microsoft YaHei",sans-serif;letter-spacing:0}
+    .tn-avatar{width:18px;height:18px;border-radius:5px;display:flex;align-items:center;justify-content:center;
+        font-size:10.5px;font-weight:600;color:#04121f;background:linear-gradient(135deg,#4fb6ff,#22e0d0)}
+
+    .tn-main{
+        display:grid;grid-template-columns:1fr auto 1fr;align-items:center;
+        padding:8px 10px;
+    }
+    .tn-side{display:flex;align-items:center;gap:2px;min-width:0}
+    .tn-side.right{justify-content:flex-end}
+    .tn-side a{
+        position:relative;padding:8px 15px;font-size:13px;letter-spacing:1.2px;color:#8fb0d6;
+        text-decoration:none;white-space:nowrap;transition:color .15s;
+    }
+    .tn-side a:hover{color:#eaf5ff}
+    .tn-side a::after{
+        content:"";position:absolute;left:15px;right:15px;bottom:2px;height:2px;border-radius:2px;
+        background:linear-gradient(90deg,#4fb6ff,#22e0d0);opacity:0;transform:scaleX(.4);transition:all .18s;
+    }
+    .tn-side a.on{color:#eaf5ff}
+    .tn-side a.on::after{opacity:1;transform:scaleX(1)}
+
+    .tn-brand{
+        display:flex;flex-direction:column;align-items:center;gap:2px;text-decoration:none;
+        padding:2px 26px;border-radius:10px;transition:background .18s;
+    }
+    .tn-brand:hover{background:rgba(79,182,255,.08)}
+    .tn-brand .t{
+        font-size:21px;font-weight:600;letter-spacing:4px;white-space:nowrap;
+        background:linear-gradient(90deg,#eaf4ff,#8fd0ff 55%,#5ff0e2);
+        -webkit-background-clip:text;background-clip:text;color:transparent;
+        text-shadow:0 0 26px rgba(79,182,255,.35);
+    }
+    .tn-brand .s{font-size:8.5px;letter-spacing:2.6px;color:#4f6d92;font-family:Consolas,monospace}
+    .tn-brand .badge-line{display:flex;align-items:center;gap:6px;margin-bottom:2px}
+    .tn-brand svg{filter:drop-shadow(0 0 8px rgba(34,211,238,.5))}
+
+    /* ===== 不同宽度自适应 ===== */
+    .tn-side{min-width:0;overflow:hidden}
+    .tn-brand{min-width:0}
+    .tn-brand .t{font-size:clamp(14px, 1.55vw, 21px);letter-spacing:clamp(1px, .28vw, 4px)}
+
+    @media (max-width:1400px){
+        .tn-side a{padding:8px 10px;font-size:12.5px;letter-spacing:.6px}
+        .tn-brand{padding:2px 14px}
+    }
+    @media (max-width:1180px){
+        .tn-side a{padding:7px 7px;font-size:11.5px;letter-spacing:0}
+        .tn-brand{padding:2px 8px}
+        .tn-strip{font-size:9px}
+    }
+    @media (max-width:1240px){
+        .tn-main{grid-template-columns:1fr;gap:4px;padding:8px 10px 10px}
+        .tn-brand{order:-1;padding:4px 6px}
+        .tn-side{justify-content:center;flex-wrap:wrap;gap:0}
+        .tn-side.right{justify-content:center}
+        .tn-side a{padding:6px 8px;font-size:12px}
+    }
+    @media (max-width:620px){
+        .tn-brand .t{font-size:15px;letter-spacing:1px}
+        .tn-brand .s{display:none}
+        .tn-strip .tn-user b{max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    }
+
+    /* ===== 菜单均匀铺满整条 ===== */
+    .topnav{width:100%;align-self:stretch}
+    .tn-main{width:100%}
+    .tn-strip{width:100%}
+    .tn-main{display:flex;align-items:center;gap:0;padding:4px 6px}
+    .tn-side{flex:1 1 0;display:flex;min-width:0;overflow:visible}
+    .tn-side.right{justify-content:flex-end}
+    .tn-side a{flex:1 1 0;text-align:center;padding:12px 6px;font-size:13px}
+    .tn-side a::after{left:24%;right:24%;bottom:4px}
+    .tn-brand{flex:0 0 auto;padding:4px 28px}
+    @media (max-width:1240px){
+        .tn-main{flex-direction:column;gap:2px;padding:8px 8px 10px}
+        .tn-side{width:100%;display:grid;grid-template-columns:repeat(3,1fr);gap:0}
+        .tn-side.right{justify-content:stretch}
+        .tn-side a{padding:8px 4px;font-size:12.5px}
+        .tn-brand{order:-1;width:100%;padding:4px}
+    }
+</style>
+
+<div class="aero-bg">
+    <div class="stars"></div>
+
+    <!-- 火箭 -->
+    <svg class="rocket" viewBox="0 0 200 200">
+        <path d="M100 14c16 20 24 44 24 70v26h-48V84c0-26 8-50 24-70z"/>
+        <circle cx="100" cy="70" r="11"/>
+        <path d="M76 110l-20 26 20-6M124 110l20 26-20-6"/>
+        <path d="M88 136h24l-12 34z"/>
+        <path d="M60 150c-6 12-8 22-6 34M140 150c6 12 8 22 6 34"/>
+    </svg>
+
+    <!-- 卫星 -->
+    <svg class="sat" viewBox="0 0 200 200">
+        <rect x="78" y="78" width="44" height="44" rx="6"/>
+        <rect x="18" y="88" width="52" height="24" rx="3"/>
+        <rect x="130" y="88" width="52" height="24" rx="3"/>
+        <path d="M70 92h8M70 108h8M122 92h8M122 108h8"/>
+        <path d="M100 78V54M92 54h16M100 122v26M92 148h16"/>
+        <circle cx="100" cy="44" r="10"/>
+        <path d="M100 148c-3 8-3 12 0 18"/>
+    </svg>
+
+    <!-- 轨道 -->
+    <svg class="orbit" viewBox="0 0 400 400">
+        <ellipse cx="200" cy="200" rx="190" ry="70" transform="rotate(-28 200 200)"/>
+        <ellipse cx="200" cy="200" rx="150" ry="150" opacity=".5"/>
+        <circle cx="200" cy="200" r="42"/>
+    </svg>
+</div>
+
+<nav class="topnav">
+    <div class="tn-strip">
+        <span id="navStation">工位 · —</span>
+        <span id="demoLabel" hidden style="color:#ffd166;white-space:nowrap">模拟数据</span>
+        <span class="sp"></span>
+        
+        <div class="tn-user">
+            <div class="tn-avatar">—</div>
+            <b>—</b>
+        </div>
+        <a href="/upload">上传</a>
+        <a href="/export.csv">导出</a>
+        <a href="/logout">退出</a>
+        
+    </div>
+
+    <div class="tn-main">
+        <div class="tn-side left">
+            <a href="/" class="on">主页面</a>
+            <a href="/workbench" class="">工作面板</a>
+            <a href="/database" class="">数据库</a>
+        </div>
+
+        <a class="tn-brand" href="/about" title="点击查看软件简介">
+            <div class="badge-line">
+                <svg viewBox="0 0 40 40" width="20" height="20">
+                    <g fill="none" stroke="#22d3ee" stroke-width="1.5">
+                        <circle cx="20" cy="20" r="13"/>
+                        <circle cx="20" cy="20" r="7"/>
+                        <circle cx="20" cy="10.5" r="2"/><circle cx="29.5" cy="20" r="2"/>
+                        <circle cx="20" cy="29.5" r="2"/><circle cx="10.5" cy="20" r="2"/>
+                    </g>
+                </svg>
+            </div>
+            <span class="t">航空零部件 3D 智能检测中心</span>
+            <span class="s">AEROSPACE COMPONENT INSPECTION CELL</span>
+        </a>
+
+        <div class="tn-side right">
+            <a href="/line" class="">流水线状况</a>
+            <a href="/staff" class="">今日工作人员名单</a>
+            <a href="/profile" class="">个人中心</a>
+        </div>
+    </div>
+</nav>
+
+    <header class="topbar statsbar">
+        <div class="chips">
+            <div class="chip"><em>总检测</em><b id="c-total">0</b></div>
+            <div class="chip"><em>合格</em><b class="ok" id="c-good">0</b></div>
+            <div class="chip"><em>不合格</em><b class="ng" id="c-bad">0</b></div>
+            <div class="chip"><em>良品率</em><b class="hi" id="c-rate">0%</b></div>
+            <div class="chip"><em>待判定</em><b class="hi" id="c-pending">0</b></div>
+        </div>
+        <div class="clock" id="clock">--:--:--</div>
+    </header>
+
+    <main class="grid-wrap">
+        <section class="panel">
+            <div class="panel-head"><i></i><h2>监控</h2>
+                <select id="cameraPick" aria-label="选择相机" disabled><option>等待上传</option></select>
+                <span id="camStatus">未接入</span>
+            </div>
+            <div class="monitor" id="monitorBox">
+                <span class="c c1"></span><span class="c c2"></span>
+                <span class="c c3"></span><span class="c c4"></span>
+                <img id="camStream" class="cam" alt="">
+                <div class="m-title">工位相机</div>
+                <div class="m-sub">等待上传画面</div>
+                <div class="cam-bar">
+                    <button id="camToggle" class="cam-btn" title="查看服务端画面">开启摄像头</button>
+                    <span id="camHint" class="cam-tip">等待相机上传</span>
+                </div>
+            </div>
+        </section>
+
+        <section class="panel">
+            <div class="panel-head"><i></i><h2>零件图片 · 六面图</h2><span id="sixId">—</span>
+                <div class="partnav">
+                    <input id="partSearch" class="part-search" placeholder="搜索" title="按编号或名称筛选">
+                    <button id="partPrev" title="上一件（更早）">‹</button>
+                    <select id="partPick" title="选择零件"></select>
+                    <button id="partNext" title="下一件（更新）">›</button>
+                </div>
+            </div>
+            <div class="six-wrap">
+                <div class="face"><img id="img-front" alt=""><span class="tag">正面</span></div>
+                <div class="face"><img id="img-back" alt=""><span class="tag">背面</span></div>
+                <div class="face"><img id="img-left" alt=""><span class="tag">左面</span></div>
+                <div class="face"><img id="img-right" alt=""><span class="tag">右面</span></div>
+                <div class="face"><img id="img-top" alt=""><span class="tag">顶面</span></div>
+                <div class="face"><img id="img-bottom" alt=""><span class="tag">底面</span></div>
+            </div>
+        </section>
+
+        <section class="panel">
+            <div class="panel-head"><i></i><h2>零件视图</h2></div>
+            <div class="info" id="viewBox">
+                <div class="row"><span class="k">状态</span><span class="v">等待加载零件数据</span></div>
+            </div>
+        </section>
+
+        <section class="panel">
+            <div class="panel-head"><i></i><h2>合格率统计</h2></div>
+            <div class="chart-stack">
+                <div class="chart-card">
+                    <h3><i></i>今日合格率</h3>
+                    <div class="canvas-box"><canvas id="chartToday"></canvas></div>
+                    <div class="chart-meta" id="metaToday">合格 <b>0</b> / 不合格 <b>0</b></div>
+                </div>
+                <div class="chart-card">
+                    <h3><i></i>总合格率</h3>
+                    <div class="canvas-box"><canvas id="chartTotal"></canvas></div>
+                    <div class="chart-meta" id="metaTotal">合格 <b>0</b> / 不合格 <b>0</b></div>
+                </div>
+            </div>
+        </section>
+
+        <section class="panel">
+            <div class="panel-head"><i></i><h2>3D 模型视图</h2><span id="modelId">—</span></div>
+            <div class="model">
+                <div class="hero-ring"></div>
+                <div class="hero-ring2"></div>
+                <div class="hero-scan"></div>
+                <div class="hero-label">CENTRAL INSPECTION</div>
+                <div class="hero-kpi"><div class="id" id="heroId">—</div><span class="st pending" id="heroState">待判定</span></div>
+                <div id="modelHint" role="status">暂无 3D 模型</div>
+                <div class="model-tip">零件型号：<b id="modelName">—</b></div>
+                <canvas id="modelCanvas"></canvas>
+            </div>
+        </section>
+
+        <section class="panel">
+            <div class="panel-head"><i></i><h2>零件报告</h2></div>
+            <div class="info" id="reportBox">
+                <div class="row"><span class="k">状态</span><span class="v">等待载入检测报告</span></div>
+            </div>
+        </section>
+    </main>
+
+    <footer class="aero-telem">
+        <div class="seg"><span>工位</span><b id="stationId">—</b></div>
+        <div class="seg"><span>节拍</span><b id="c-takt">未上报</b></div>
+        <div class="seg"><span>车间温度</span><b id="t-temp">未上报</b></div>
+        <div class="seg"><span>湿度</span><b id="t-hum">未上报</b></div>
+        <div class="seg"><span>照度</span><b id="t-lux">未上报</b></div>
+        <div class="seg"><span>线速</span><b id="t-speed">未上报</b></div>
+        <div class="seg"><span>气源</span><b id="t-pressure">未上报</b></div>
+        <div class="sp"></div>
+        <div class="run down" id="linkState">等待同步</div>
+    </footer>
+</div>
+
+
+<div class="overlay" id="overlay">
+    <div class="sheet">
+        <div class="sheet-head">
+            <i></i>
+            <h3 id="sheetTitle">详情</h3>
+            <span class="sub" id="sheetSub"></span>
+            <div class="sheet-close" id="sheetClose" title="关闭 (Esc)">✕</div>
+        </div>
+        <div class="sheet-body" id="sheetBody"></div>
+    </div>
+</div>
+
+<script>
+let scene, camera, renderer, mesh = null;
+let chartToday, chartTotal;
+
+/* ---------------- 3D ---------------- */
+function init3D(){
+    const canvas = document.getElementById("modelCanvas");
+    const w = canvas.clientWidth || 300, h = canvas.clientHeight || 200;
+
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x08111f);
+    scene.fog = new THREE.Fog(0x08111f, 3.2, 8);
+
+    camera = new THREE.PerspectiveCamera(45, w / h, 0.1, 100);
+    camera.position.set(1.6, 1.1, 2.6);
+    camera.lookAt(0, 0, 0);
+    window.INIT_CAM = camera.position.clone();
+
+    renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(w, h, false);
+
+    scene.add(new THREE.AmbientLight(0x6f8db8, 1.0));
+    const key = new THREE.DirectionalLight(0xffffff, 1.9); key.position.set(2.2, 3, 2.4); scene.add(key);
+    const rim = new THREE.PointLight(0x38d8ff, 2.6, 9); rim.position.set(-2, 1.2, -2); scene.add(rim);
+
+    const grid = new THREE.GridHelper(6, 14, 0x1c4b80, 0x102a45);
+    grid.position.y = -1.05;
+    grid.material.transparent = true;
+    grid.material.opacity = 0.55;
+    scene.add(grid);
+
+    // 无上传模型时保留场景网格，不显示模拟零件。
+    animate3D();
+}
+
+function animate3D(){
+    requestAnimationFrame(animate3D);
+    if(mesh){
+        if(ROT_TWEEN !== null){
+            const d = ROT_TWEEN - mesh.rotation.y;
+            if(Math.abs(d) < 0.003){ mesh.rotation.y = ROT_TWEEN; ROT_TWEEN = null; }
+            else mesh.rotation.y += d * 0.18;
+        } else if(autoRotate){
+            mesh.rotation.y += 0.011;
+            mesh.rotation.x += 0.0016;
+        }
+    }
+    renderer.render(scene, camera);
+}
+
+/* ================= 3D 控制 ================= */
+let ROT_TWEEN = null;
+
+function updateModelButtons(){
+    document.querySelectorAll(".mt-toggle").forEach(function(b){
+        b.textContent = autoRotate ? "⏸ 暂停" : "▶ 旋转";
+        b.classList.toggle("on", !autoRotate);
+    });
+}
+
+function setAutoRotate(v){
+    autoRotate = !!v;
+    if(autoRotate) ROT_TWEEN = null;
+    updateModelButtons();
+}
+
+function rotateStep(deg){
+    if(!mesh) return;
+    autoRotate = false;
+    ROT_TWEEN = (mesh.rotation.y || 0) + deg * Math.PI / 180;
+    updateModelButtons();
+}
+
+function resetModel(){
+    if(!mesh) return;
+    mesh.rotation.set(0, 0, 0);
+    ROT_TWEEN = null;
+    if(camera && window.INIT_CAM){
+        camera.position.copy(window.INIT_CAM);
+        camera.zoom=1;
+        camera.lookAt(0, 0, 0);
+        camera.updateProjectionMatrix();
+    }
+    autoRotate = true;
+    updateModelButtons();
+}
+
+function buildModelTools(parent){
+    if(!parent || parent.querySelector(".model-tools")) return;
+    const bar = document.createElement("div");
+    bar.className = "model-tools";
+    bar.innerHTML =
+        '<button class="mt-toggle" title="暂停 / 继续自动旋转">⏸ 暂停</button>' +
+        '<button class="mt-left" title="向左转 60°">↺ 60°</button>' +
+        '<button class="mt-right" title="向右转 60°">↻ 60°</button>' +
+        '<button class="mt-reset" title="复位角度与视角">⟲ 复位</button>';
+    bar.querySelector(".mt-toggle").onclick = function(e){ e.stopPropagation(); setAutoRotate(!autoRotate); };
+    bar.querySelector(".mt-left").onclick = function(e){ e.stopPropagation(); rotateStep(-60); };
+    bar.querySelector(".mt-right").onclick = function(e){ e.stopPropagation(); rotateStep(60); };
+    bar.querySelector(".mt-reset").onclick = function(e){ e.stopPropagation(); resetModel(); };
+    parent.appendChild(bar);
+    updateModelButtons();
+}
+
+function resize3D(){
+    if(!renderer) return;
+    const canvas = document.getElementById("modelCanvas");
+    const w = canvas.clientWidth || 300, h = canvas.clientHeight || 200;
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h, false);
+}
+window.addEventListener("resize", function(){ setTimeout(resize3D, 120); });
+
+
+
+/* ---------------- 饼图 ---------------- */
+function pieOptions(){
+    return {
+        responsive: true,
+        maintainAspectRatio: false,
+        layout: { padding: 2 },
+        animation: { duration: 600 },
+        plugins: {
+            legend: {
+                position: "bottom",
+                labels: {
+                    color: "#9fbcdd", font: { size: 11 }, padding: 10,
+                    boxWidth: 8, boxHeight: 8, usePointStyle: true, pointStyle: "circle"
+                }
+            },
+            tooltip: {
+                backgroundColor: "rgba(8,18,34,.94)",
+                borderColor: "rgba(79,182,255,.4)",
+                borderWidth: 1,
+                titleColor: "#eaf4ff",
+                bodyColor: "#c9ddf5",
+                padding: 8
+            },
+            datalabels: {
+                color: "#ffffff",
+                font: { weight: "700", size: 12 },
+                textShadowColor: "rgba(0,0,0,.6)",
+                textShadowBlur: 4,
+                display: function(ctx){
+                    return ctx.dataset.data[ctx.dataIndex] > 0;
+                },
+                formatter: function(value, ctx){
+                    const sum = ctx.dataset.data.reduce(function(a,b){return a+b;},0);
+                    return sum > 0 ? Math.round(value / sum * 100) + "%" : "";
+                }
+            }
+        }
+    };
+}
+
+function initChart(){
+    if (window.ChartDataLabels) Chart.register(window.ChartDataLabels);
+    function makeData(){
+        return {
+            labels: ["合格","不合格"],
+            datasets: [{
+                data: [0,0],
+                backgroundColor: ["#3ee089","#ff6b7d"],
+                borderColor: ["rgba(20,50,40,.9)","rgba(60,20,28,.9)"],
+                borderWidth: 2,
+                hoverOffset: 6
+            }]
+        };
+    }
+    chartToday = new Chart(document.getElementById("chartToday"), {
+        type: "pie", data: makeData(), options: pieOptions()
+    });
+    chartTotal = new Chart(document.getElementById("chartTotal"), {
+        type: "pie", data: makeData(), options: pieOptions()
+    });
+}
+
+/* ---------------- 刷新 ---------------- */
+function setRow(container, rows){
+    container.innerHTML = rows.map(function(r){
+        return '<div class="row"><span class="k">' + esc(r[0]) + '</span><span class="v ' + esc(r[2] || '') + '">' + esc(r[1]) + '</span></div>';
+    }).join("");
+}
+
+function renderData(data){
+        const stat = data.stat;
+        document.getElementById("c-pending").innerText = stat.pending_all ?? 0;
+
+        document.getElementById("c-total").innerText = stat.total_all;
+        document.getElementById("c-good").innerText  = stat.good_all;
+        document.getElementById("c-bad").innerText   = stat.bad_all;
+        document.getElementById("c-rate").innerText = stat.total_all ? stat.rate_all + "%" : "—";
+        if(chartToday && chartTotal){
+            for (const [chart, good, bad] of [[chartToday,stat.good_today,stat.bad_today],[chartTotal,stat.good_all,stat.bad_all]]) {
+                const old=chart.data.datasets[0].data;
+                if (old[0]!==good || old[1]!==bad) {
+                    chart.data.datasets[0].data=[good,bad];
+                    chart.update("none");
+                }
+            }
+        }
+        document.getElementById("metaToday").innerHTML =
+            "合格 <b>" + esc(stat.good_today) + "</b> / 不合格 <b>" + esc(stat.bad_today) + "</b>";
+        document.getElementById("metaTotal").innerHTML =
+            "合格 <b>" + esc(stat.good_all) + "</b> / 不合格 <b>" + esc(stat.bad_all) + "</b>";
+
+        // 弹层中的图片、待保存标注、模型和目标编号绑定到打开时的记录。
+        if(overlayOpen && (document.getElementById("viewerStage") || document.getElementById("model3dWrap"))) return;
+        for (const part of data.part_list) {
+            for (const side of FACE_KEYS) part["pic_"+side] = mediaURL(part["pic_"+side]);
+            if(!Array.isArray(part.defects)) part.defects=[];
+        }
+
+        LAST = data;
+        if(!window.__bootData){
+            window.__bootData = true;
+            BOOT.set(88, "同步检测数据…");
+            setTimeout(function(){ BOOT.done(); }, 420);
+        }
+        const list = data.part_list || [];
+        CUR_LIST = list;
+        let idx = list.length - 1;
+        if(PICK_PID != null){
+            const found = list.findIndex(function(p){ return String(p.pid) === String(PICK_PID); });
+            if(found >= 0) idx = found; else PICK_PID = null;
+        }
+        const t = list.length ? list[idx] : null;
+        CUR_PART = t;
+        updatePartNav(list, idx);
+
+        if(!t){
+            document.getElementById("sixId").innerText = "无记录";
+            ["front","back","left","right","top","bottom"].forEach(function(k){
+                document.getElementById("img-" + k).removeAttribute("src");
+            });
+            document.getElementById("heroId").textContent = "—";
+            document.getElementById("heroState").textContent = "待判定";
+            document.getElementById("heroState").className = "st pending";
+            loadModel("");
+            document.getElementById("viewBox").innerHTML =
+                '<div class="empty-guide">本工位暂无检测数据<br>等待客户端上传</div>';
+            document.getElementById("reportBox").innerHTML =
+                '<div class="row"><span class="k">状态</span><span class="v">暂无检测报告</span></div>';
+            document.getElementById("modelName").innerText = "—";
+            document.getElementById("modelId").innerText = "—";
+            return;
+        }
+
+        document.getElementById("sixId").innerText = "#" + t.pid;
+        const map = {
+            front: t.pic_front, back: t.pic_back, left: t.pic_left,
+            right: t.pic_right, top: t.pic_top, bottom: t.pic_bottom
+        };
+        Object.keys(map).forEach(function(k){
+            const img = document.getElementById("img-" + k);
+            if (!map[k]) img.removeAttribute("src");
+            else if (img.getAttribute("src")!==map[k]) img.src=map[k];
+        });
+
+        setRow(document.getElementById("viewBox"), [
+            ["零件名称", t.name || "—"],
+            ["零件编号", t.pid],
+            ["工位", document.getElementById("stationId").textContent],
+            ["已上传", Object.values(map).filter(Boolean).length + " / 6 面"],
+            ["录入时间", t.time || "—"],
+            ["视图文件", t.view_file || "暂无视图文件"]
+        ]);
+
+        const heroId = document.getElementById("heroId");
+        const heroState = document.getElementById("heroState");
+        if(heroId) heroId.textContent = "#" + t.pid;
+        if(heroState){
+            heroState.textContent = stateLabel(t.state);
+            heroState.className = "st " + stateStyle(t.state);
+        }
+        document.getElementById("modelName").innerText = t.name || "—";
+        document.getElementById("modelId").innerText = "#" + t.pid;
+        loadModel(t.model_3d);
+
+
+        setRow(document.getElementById("reportBox"), [
+            ["零件编号", t.pid],
+            ["零件名称", t.name || "—"],
+            ["检测结果", stateLabel(t.state), stateStyle(t.state)],
+            ["检测数据", t.test_data || "无记录"],
+            ["瑕疵信息", t.defect_info || "无瑕疵记录"],
+            ["报告文件", t.report ? "已上传 PDF" : "下载时生成 PDF"],
+            ["录入时间", t.time]
+        ]);
+
+        resize3D();
+}
+
+/* ================= 弹层 / 双击放大 ================= */
+let LAST = null;
+let autoRotate = true;
+let overlayOpen = false;
+const FACE_KEYS = ["front","back","left","right","top","bottom"];
+const FACE_NAMES = {front:"正面",back:"背面",left:"左面",right:"右面",top:"顶面",bottom:"底面"};
+let viewerIndex = 0;
+let currentModelCanvasHome = null;
+
+function esc(s){
+    return String(s == null ? "" : s).replace(/[&<>"]/g, function(c){
+        return ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"})[c];
+    });
+}
+
+function openSheet(title, sub, bodyHtml, cls){
+    const ov = document.getElementById("overlay");
+    document.getElementById("sheetTitle").innerText = title;
+    document.getElementById("sheetSub").innerText = sub || "";
+    document.getElementById("sheetBody").innerHTML = bodyHtml;
+    ov.classList.add("show");
+    overlayOpen = true;
+    if(!currentModelCanvasHome){
+        currentModelCanvasHome = document.querySelector(".model");
+    }
+}
+
+function closeSheet(){
+    const ov = document.getElementById("overlay");
+    if(!ov.classList.contains("show")) return;
+    ov.classList.remove("show");
+    overlayOpen = false;
+    // 把 3D canvas 放回原位
+    const canvas = document.getElementById("modelCanvas");
+    if(canvas && canvas.parentElement && canvas.parentElement.id === "model3dWrap"){
+        currentModelCanvasHome.appendChild(canvas);
+        autoRotate = true;
+        updateModelButtons();
+        setTimeout(resize3D, 30);
+    }
+    document.getElementById("sheetBody").innerHTML = "";
+    ANNOT_MODE=false;
+    queueRefresh();
+}
+
+document.addEventListener("keydown", function(e){
+    if(!overlayOpen) return;
+    if(e.key === "Escape"){ closeSheet(); }
+    if(e.key === "ArrowLeft" && document.getElementById("viewerStage")) viewerStep(-1);
+    if(e.key === "ArrowRight" && document.getElementById("viewerStage")) viewerStep(1);
+});
+
+/* ---------- 监控放大 ---------- */
+function openMonitor(){
+    openSheet("实时监控窗口", "", '<div class="big-monitor">' +
+        '<span class="c c1"></span><span class="c c2"></span><span class="c c3"></span><span class="c c4"></span>' +
+        '<img id="bigCam" class="cam" alt=""><div class="t">工位相机</div><div class="s">暂无画面</div></div>');
+    cameraStatus();
+}
+
+/* ---------- 图片浏览器 ---------- */
+function faceList(){
+    if(!LAST) return [];
+    const p = CUR_PART ? CUR_PART : (LAST.part_list && LAST.part_list.length ? LAST.part_list[LAST.part_list.length - 1] : null);
+    if(!p) return [];
+    return FACE_KEYS.map(function(k){ return {key:k, name:FACE_NAMES[k], src:p["pic_" + k]}; });
+}
+
+function openViewer(startKey){
+    const items = faceList();
+    if(!items.length){ openSheet("零件图片", "无数据", '<div class="viewer-stage"><span class="empty">暂无零件图片</span></div>'); return; }
+    viewerIndex = Math.max(0, FACE_KEYS.indexOf(startKey));
+    openSheet("零件六面图", "← → 切换 · 拖动可画缺陷框 · 双击图片关闭", renderViewer(items));
+    bindViewer(items);
+}
+
+function sideKeyOf(i){ return FACE_KEYS[i]; }
+
+function defectsOf(side){
+    const all = (CUR_PART && CUR_PART.defects) ? CUR_PART.defects : [];
+    return all.filter(function(b){ return b.side === side; });
+}
+
+function renderViewer(items){
+    const it = items[viewerIndex];
+    const dots = items.map(function(_, i){ return '<span class="vd' + (i === viewerIndex ? ' on' : '') + '"></span>'; }).join("");
+    const side = sideKeyOf(viewerIndex);
+    const boxes = defectsOf(side).map(function(b, idx){
+        return '<div class="vrect" data-idx="' + idx + '" style="left:' + (b.x*100) + '%;top:' + (b.y*100) +
+               '%;width:' + (b.w*100) + '%;height:' + (b.h*100) + '%"><span>' + esc(b.label || '缺陷') + '</span></div>';
+    }).join("");
+    return `
+    <div class="viewer" id="viewerStage">
+        <div class="viewer-stage">
+            ${it && it.src ? '<div class="vbox"><img id="viewerImg" src="' + esc(it.src) + '" alt=""><div class="vover" id="vover">' + boxes + '</div></div>' : '<span class="empty">该角度暂无图片</span>'}
+        </div>
+        <div class="viewer-bar">
+            <div class="vbtn" id="vPrev" title="上一张">‹</div>
+            <div class="vname">${it ? it.name : "—"}</div>
+            <div class="vbtn" id="vNext" title="下一张">›</div>
+            <div class="viewer-dots">${dots}</div>
+            <span style="margin-left:6px">${viewerIndex + 1} / ${items.length}</span>
+            <div class="annot-bar">
+                <button class="abtn" id="annotToggle">标注模式</button>
+                <button class="abtn" id="annotClear">清除本面</button>
+                <button class="abtn" id="annotSave">保存标注</button>
+                <span id="annotationStatus" role="status"></span>
+            </div>
+        </div>
+    </div>`;
+}
+
+let ANNOT_MODE = false;
+let ANNOT_TEMP = [];
+
+function bindViewer(items){
+    document.getElementById("vPrev").onclick = function(){ viewerStep(-1); };
+    document.getElementById("vNext").onclick = function(){ viewerStep(1); };
+    const img = document.getElementById("viewerImg");
+    if(img){ img.ondblclick = closeSheet; }
+
+    const toggle = document.getElementById("annotToggle");
+    const clear = document.getElementById("annotClear");
+    const save = document.getElementById("annotSave");
+    const side = sideKeyOf(viewerIndex);
+
+    if(toggle){
+        toggle.classList.toggle("on", ANNOT_MODE);
+        toggle.onclick = function(){
+            ANNOT_MODE = !ANNOT_MODE;
+            toggle.classList.toggle("on", ANNOT_MODE);
+            toggle.textContent = ANNOT_MODE ? "标注中（拖动）" : "标注模式";
+        };
+    }
+    if(clear){
+        clear.onclick = function(){
+            if(!CUR_PART) return;
+            CUR_PART.defects = (CUR_PART.defects || []).filter(function(b){ return b.side !== side; });
+            refreshViewerKeepMode();
+        };
+    }
+    if(save){
+        save.onclick = function(){ saveDefects(side); };
+    }
+
+    const over = document.getElementById("vover");
+    if(over){
+        over.querySelectorAll(".vrect").forEach(function(el){
+            el.onclick = function(e){
+                e.stopPropagation();
+                if(!ANNOT_MODE) return;
+                const idx = parseInt(el.getAttribute("data-idx"), 10);
+                const list = defectsOf(side);
+                const target = list[idx];
+                CUR_PART.defects = (CUR_PART.defects || []).filter(function(b){ return b !== target; });
+                refreshViewerKeepMode();
+            };
+        });
+
+        let startX = 0, startY = 0, draft = null;
+        over.addEventListener("pointerdown", function(e){
+            if(!ANNOT_MODE || !e.isPrimary) return;
+            const r = over.getBoundingClientRect();
+            startX = (e.clientX - r.left) / r.width;
+            startY = (e.clientY - r.top) / r.height;
+            draft = document.createElement("div");
+            draft.className = "vdraft";
+            draft.style.left = (startX * 100) + "%";
+            draft.style.top = (startY * 100) + "%";
+            draft.style.width = "0";
+            draft.style.height = "0";
+            over.appendChild(draft);
+            over.setPointerCapture(e.pointerId);
+
+            function move(ev){
+                const r2 = over.getBoundingClientRect();
+                const x = Math.min(1, Math.max(0, (ev.clientX - r2.left) / r2.width));
+                const y = Math.min(1, Math.max(0, (ev.clientY - r2.top) / r2.height));
+                const nx = Math.min(startX, x), ny = Math.min(startY, y);
+                draft.style.left = (nx * 100) + "%";
+                draft.style.top = (ny * 100) + "%";
+                draft.style.width = (Math.abs(x - startX) * 100) + "%";
+                draft.style.height = (Math.abs(y - startY) * 100) + "%";
+            }
+            function up(ev){
+                over.removeEventListener("pointermove", move);
+                over.removeEventListener("pointerup", up);
+                const r3 = over.getBoundingClientRect();
+                const x = Math.min(1, Math.max(0, (ev.clientX - r3.left) / r3.width));
+                const y = Math.min(1, Math.max(0, (ev.clientY - r3.top) / r3.height));
+                const nx = Math.min(startX, x), ny = Math.min(startY, y);
+                const w = Math.abs(x - startX), h = Math.abs(y - startY);
+                if(draft) draft.remove();
+                if(w < 0.01 || h < 0.01) return;
+                CUR_PART.defects = CUR_PART.defects || [];
+                CUR_PART.defects.push({ side: side, x: nx, y: ny, w: w, h: h, label: "缺陷" });
+                refreshViewerKeepMode();
+            }
+            over.addEventListener("pointermove", move);
+            over.addEventListener("pointerup", up);
+        });
+    }
+}
+
+function refreshViewerKeepMode(){
+    const items = faceList();
+    document.getElementById("sheetBody").innerHTML = renderViewer(items);
+    bindViewer(items);
+}
+
+function saveDefects(side){
+    if(!CUR_PART) return;
+    const feedback = document.getElementById("annotationStatus");
+    if (!feedback) return;
+    const part = CUR_PART;
+    feedback.textContent = "正在保存…";
+    fetch("/api/defects", {
+        method: "POST", credentials: "same-origin", headers: {"Content-Type":"application/json"},
+        body: JSON.stringify({pid:part.pid, boxes:part.defects || []})
+    }).then(r => r.json()).then(j => {
+        feedback.classList.toggle("failed",!j.ok);
+        feedback.textContent = j.ok ? "已保存 " + j.count + " 个缺陷框" : "保存失败：" + (j.error || "请重试");
+        if (j.ok) queueRefresh();
+    }).catch(() => {feedback.textContent="保存失败，请检查网络";feedback.classList.add("failed");});
+}
+
+function viewerStep(delta){
+    const items = faceList();
+    if(!items.length) return;
+    viewerIndex = (viewerIndex + delta + items.length) % items.length;
+    document.getElementById("sheetBody").innerHTML = renderViewer(items);
+    bindViewer(items);
+}
+
+/* ---------- 3D 放大 + 拖动旋转 ---------- */
+function open3D(){
+    if(!renderer || !mesh) return;
+    openSheet("3D 模型 · 可拖动旋转", "按住拖动旋转 · 滚轮缩放 · 双击背景关闭", `
+        <div class="model3d" id="model3dWrap">
+            <div class="tip">拖动旋转 · 滚轮缩放</div>
+        </div>
+    `);
+    const wrap = document.getElementById("model3dWrap");
+    const canvas = document.getElementById("modelCanvas");
+    wrap.appendChild(canvas);
+    buildModelTools(wrap);
+    autoRotate = false;
+    updateModelButtons();
+    setTimeout(function(){ resize3D(); }, 40);
+}
+
+/* ---------- 报告详情 ---------- */
+function openReport(){
+    if(!LAST || !LAST.part_list || !LAST.part_list.length){
+        openSheet("零件报告", "无数据", '<div class="empty" style="color:#5f7ba6">暂无检测报告</div>'); return;
+    }
+    const t = CUR_PART || LAST.part_list[LAST.part_list.length - 1];
+
+    const thumbs = FACE_KEYS.map(function(k){
+        const src = t["pic_" + k];
+        const has = ((CUR_PART && CUR_PART.defects) || []).some(function(b){ return b.side === k; });
+        return '<div class="thumb">' + (src ? '<img src="' + esc(src) + '">' : '<span>' + FACE_NAMES[k] + '</span>') +
+               (has ? '<span class="dot"></span>' : '') + '</div>';
+    }).join("");
+    openSheet("零件检测报告", "编号 #" + t.pid, `
+        <div class="stat-cards">
+            <div class="stat-card"><em>检测结果</em><b class="${stateStyle(t.state)}" style="font-size:20px">${stateLabel(t.state)}</b></div>
+            <div class="stat-card"><em>零件编号</em><b style="font-size:20px">${esc(t.pid)}</b></div>
+            <div class="stat-card"><em>零件名称</em><b style="font-size:18px">${esc(t.name || '—')}</b></div>
+            <div class="stat-card"><em>录入时间</em><b style="font-size:13px">${esc(t.time || '—')}</b></div>
+        </div>
+        <div class="kv" style="font-size:13px;line-height:1.9">
+            <div class="row"><span class="k">检测数据</span><span class="v">${esc(t.test_data || '无记录')}</span></div>
+            <div class="row"><span class="k">瑕疵信息</span><span class="v ${t.state===0?'ng':''}">${esc(t.defect_info || '无瑕疵记录')}</span></div>
+            <div class="row"><span class="k">视图文件</span><span class="v">${esc(t.view_file || '暂无视图文件')}</span></div>
+            <div class="row"><span class="k">3D 模型</span><span class="v">${t.model_3d ? '已上传' : '暂无模型文件'}</span></div>
+            <div class="row"><span class="k">报告文件</span><span class="v">${t.report ? '下载已上传的 PDF' : '下载时根据当前记录生成 PDF'}</span></div>
+        </div>
+        <div style="margin-top:14px;font-size:12px;color:#9fbcdd;letter-spacing:1px">六面图</div>
+        <div class="thumb-grid">${thumbs}</div>
+        <div class="upload-zone" id="uploadZone">
+            <div class="uz-title">＋ 拖入照片 / 3D 模型 / PDF（或点击选择）</div>
+            <div class="uz-sub">文件名含「正面·背面·左·右·顶·底 / front·back·left·right·top·bottom」会自动归类<br>
+                支持 JPEG、PNG、自包含的 GLB 或 glTF 2.0 模型和 PDF 报告</div>
+            <div class="snap-row" id="snapRow">
+                <button class="snap-btn" data-side="front">抓拍·正面</button>
+                <button class="snap-btn" data-side="back">背面</button>
+                <button class="snap-btn" data-side="left">左面</button>
+                <button class="snap-btn" data-side="right">右面</button>
+                <button class="snap-btn" data-side="top">顶面</button>
+                <button class="snap-btn" data-side="bottom">底面</button>
+                <button class="snap-btn" id="snapSixBtn" style="border-color:rgba(34,224,208,.45);color:#8ff3e6">
+                    连拍六面（间隔约 1.6 秒）</button>
+            </div>
+            <div class="uz-bar" id="uzBar"><i></i></div>
+            <div class="uz-list" id="uzList"></div>
+            <input type="file" id="uploadInput" multiple accept="image/*,.glb,.gltf,.pdf" hidden>
+        </div>
+        <div style="margin-top:14px">
+            <a class="u-link" id="report_pdf_link" href="/report/${esc(encodeURIComponent(String(t.pid)))}.pdf">下载 PDF 报告</a>
+            <a class="u-link" href="/export.csv">导出本工位 CSV</a>
+        </div>
+    `);
+    initUpload(t.pid);
+}
+
+/* ---------- 统计详情 ---------- */
+function openStats(){
+    if(!LAST){ return; }
+    const s = LAST.stat;
+    const list = (LAST.part_list || []).slice().reverse();
+    const rows = list.map(function(p){
+
+        return '<tr><td>' + esc(p.pid) + '</td><td>' + esc(p.name || '—') + '</td>' +
+               '<td><span class="pill ' + stateStyle(p.state) + '">' + stateLabel(p.state) + '</span></td>' +
+               '<td>' + esc(p.time || '—') + '</td></tr>';
+    }).join("");
+    openSheet("合格率统计详情", "今日 / 累计 一览", `
+        <div class="stat-cards">
+            <div class="stat-card"><em>累计检测</em><b>${esc(s.total_all)}</b></div>
+            <div class="stat-card"><em>累计合格</em><b class="ok">${esc(s.good_all)}</b></div>
+            <div class="stat-card"><em>累计不合格</em><b class="ng">${esc(s.bad_all)}</b></div>
+            <div class="stat-card"><em>总合格率</em><b class="hi">${esc(s.rate_all)}%</b></div>
+        </div>
+        <div class="stat-cards">
+            <div class="stat-card"><em>今日检测</em><b>${esc(s.total_today)}</b></div>
+            <div class="stat-card"><em>今日合格</em><b class="ok">${esc(s.good_today)}</b></div>
+            <div class="stat-card"><em>今日不合格</em><b class="ng">${esc(s.bad_today)}</b></div>
+            <div class="stat-card"><em>今日合格率</em><b class="hi">${esc(s.rate_today)}%</b></div>
+        </div>
+        <div style="margin-top:6px;font-size:12px;color:#9fbcdd;letter-spacing:1px">当前看板零件明细（最新在前）</div>
+        <table class="mini-table" style="margin-top:8px">
+            <thead><tr><th>编号</th><th>名称</th><th>结果</th><th>录入时间</th></tr></thead>
+            <tbody>${rows || '<tr><td colspan="4" style="color:#5f7ba6">暂无数据</td></tr>'}</tbody>
+        </table>
+    `);
+}
+
+/* ---------- 绑定 ---------- */
+function initInteractions(){
+    document.getElementById("sheetClose").onclick = closeSheet;
+    document.getElementById("overlay").addEventListener("dblclick", function(e){
+        if(e.target.id === "overlay") closeSheet();
+    });
+    document.getElementById("overlay").addEventListener("click", function(e){
+        if(e.target.id === "overlay") closeSheet();
+    });
+
+    const camBtn = document.getElementById("camToggle");
+    if(camBtn) camBtn.addEventListener("click", function(e){ e.stopPropagation(); toggleCamera(); });
+
+    initCameraList();
+
+    const monitor = document.querySelector(".monitor");
+    if(monitor){
+        monitor.classList.add("zoomable");
+        monitor.title = "双击放大";
+        monitor.addEventListener("dblclick", openMonitor);
+    }
+
+    document.querySelectorAll(".face").forEach(function(el){
+        el.classList.add("zoomable");
+        el.title = "双击放大，可用 ← → 循环切换";
+        el.addEventListener("dblclick", function(){
+            const img = el.querySelector("img");
+            const key = img ? img.id.replace("img-", "") : "front";
+            openViewer(key);
+        });
+    });
+
+    const model = document.querySelector(".model");
+    if(model){
+        model.classList.add("zoomable");
+        model.title = "双击放大后可拖动旋转";
+        model.addEventListener("dblclick", open3D);
+    }
+
+    const panels = document.querySelectorAll(".panel-head");
+    if(panels[4]) panels[4].insertAdjacentHTML("beforeend", '<span class="panel-hint">双击放大</span>');
+    if(panels[5]) panels[5].insertAdjacentHTML("beforeend", '<span class="panel-hint">双击看详情</span>');
+    if(panels[3]) panels[3].insertAdjacentHTML("beforeend", '<span class="panel-hint">双击看详情</span>');
+
+    const reportPanel = document.getElementById("reportBox").closest(".panel");
+    if(reportPanel) reportPanel.addEventListener("dblclick", openReport);
+    const statPanel = document.querySelector(".chart-stack").closest(".panel");
+    if(statPanel) statPanel.addEventListener("dblclick", openStats);
+}
+
+/* ---------- 3D 拖动 ---------- */
+(function bindDrag(){
+    const canvas = document.getElementById("modelCanvas");
+    let dragging = false, sx = 0, sy = 0, ry = 0, rx = 0, pid = null;
+
+    canvas.addEventListener("pointerdown", function(e){
+        if(!mesh || e.button !== 0) return;
+        dragging = true; pid = e.pointerId;
+        sx = e.clientX; sy = e.clientY;
+        ry = mesh.rotation.y; rx = mesh.rotation.x;
+        autoRotate = false;
+        ROT_TWEEN = null;
+        updateModelButtons();
+        try { canvas.setPointerCapture(pid); } catch(err) {}
+        e.preventDefault();
+    });
+
+    canvas.addEventListener("pointermove", function(e){
+        if(!dragging || !mesh || e.pointerId !== pid) return;
+        mesh.rotation.y = ry + (e.clientX - sx) * 0.008;
+        let nx = rx + (e.clientY - sy) * 0.008;
+        mesh.rotation.x = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, nx));
+    });
+
+    function endDrag(e){
+        if(!dragging) return;
+        dragging = false;
+        try { canvas.releasePointerCapture(pid); } catch(err) {}
+        pid = null;
+    }
+    canvas.addEventListener("pointerup", endDrag);
+    canvas.addEventListener("pointercancel", endDrag);
+    canvas.addEventListener("lostpointercapture", endDrag);
+    canvas.addEventListener("wheel", function(e){
+        if (!renderer || !mesh || !camera) return;
+        e.preventDefault();
+        camera.zoom = Math.max(0.25,Math.min(5,camera.zoom * Math.exp(-e.deltaY * 0.001)));
+        camera.updateProjectionMatrix();
+    }, {passive:false});
+    canvas.addEventListener("contextmenu", function(e){ e.preventDefault(); });
+})();
+
+
+
+
+
+
+
+function openAnnotate(side){
+    openViewer(side);
+    ANNOT_MODE = true;
+    refreshViewerKeepMode();
+}
+
+function snapSix(pid){
+    const list = document.getElementById("uzList");
+    const order = [["front", "正面"], ["right", "右面"], ["back", "背面"],
+                   ["left", "左面"], ["top", "顶面"], ["bottom", "底面"]];
+    let i = 0;
+    const sourceCamera = bridge.camera;
+    list.innerHTML = '<div class="ok">连拍使用相机最新画面，请确保持续上传，并按正、右、背、左、顶、底的顺序转动零件。</div>';
+    function next(){
+        if (!list.isConnected) return;
+        if(i >= order.length){
+            list.innerHTML += '<div>连拍结束，请核对各面的抓拍结果。</div>';
+            setTimeout(function(){ refreshData(); }, 400);
+            return;
+        }
+        const side = order[i][0], name = order[i][1];
+        i++;
+        const fd = new FormData();
+        fd.append("pid", pid);
+        if (sourceCamera) fd.append("camera_id", sourceCamera);
+        fd.append("side", side);
+        list.innerHTML += '<div>📷 抓拍 ' + name + ' …</div>';
+        fetch("/camera/snapshot", { method: "POST", body: fd, credentials: "same-origin" })
+          .then(function(r){ return r.json(); })
+          .then(function(j){
+              if(j.ok){ list.lastElementChild.className = "ok"; list.lastElementChild.textContent = "✓ " + name; }
+              else { list.lastElementChild.className = "err"; list.lastElementChild.textContent = "✗ " + name + "：" + (j.error || ""); }
+          })
+          .catch(function(){ list.lastElementChild.className = "err"; })
+          .finally(function(){ setTimeout(next, 1600); });
+    }
+    next();
+}
+
+function snapSide(pid, side){
+    const list = document.getElementById("uzList");
+    if(list) list.innerHTML = "抓拍中…";
+    const fd = new FormData();
+    fd.append("pid", pid);
+    if (bridge.camera) fd.append("camera_id", bridge.camera);
+    fd.append("side", side);
+    fetch("/camera/snapshot", { method: "POST", body: fd, credentials: "same-origin" })
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+          if(list){
+              list.innerHTML = j.ok
+                  ? '<div class="ok">✓ 已抓拍 ' + side + ' 面</div>'
+                  : '<div class="err">抓拍失败：' + esc(j.error || "未知错误") + '</div>';
+          }
+           if(j.ok && list && list.isConnected) {
+               PICK_PID=String(pid);
+               refreshData().then(()=>{
+                   if(list.isConnected && String(CUR_PART?.pid)===String(pid)) openAnnotate(side);
+               });
+           }
+      })
+      .catch(function(e){ if(list) list.innerHTML = '<div class="err">抓拍出错：' + esc(e) + '</div>'; });
+}
+
+/* ================= 上传（拖拽 / 点击） ================= */
+function initUpload(pid){
+    const zone = document.getElementById("uploadZone");
+    const input = document.getElementById("uploadInput");
+    const list = document.getElementById("uzList");
+    const bar = document.getElementById("uzBar");
+    if(!zone || !input) return;
+
+    zone.onclick = function(){ input.click(); };
+    zone.addEventListener("dragover", function(e){ e.preventDefault(); zone.classList.add("over"); });
+    zone.addEventListener("dragleave", function(){ zone.classList.remove("over"); });
+    zone.addEventListener("drop", function(e){
+        e.preventDefault(); zone.classList.remove("over");
+        doUpload(pid, e.dataTransfer.files, list, bar);
+    });
+    input.onchange = function(){ doUpload(pid, input.files, list, bar); input.value = ""; };
+
+    const sixBtn = document.getElementById("snapSixBtn");
+    if(sixBtn) sixBtn.onclick = function(e){ e.stopPropagation(); snapSix(pid); };
+
+    document.querySelectorAll("#snapRow .snap-btn[data-side]").forEach(function(b){
+        b.onclick = function(e){ e.stopPropagation(); snapSide(pid, b.getAttribute("data-side")); };
+    });
+}
+
+function doUpload(pid, files, list, bar){
+    if(!files || !files.length) return;
+    const fd = new FormData();
+    fd.append("pid", pid);
+    for(let i = 0; i < files.length; i++) fd.append("file", files[i]);
+    bar.classList.add("on");
+    list.innerHTML = "上传中…";
+
+    fetch("/api/upload", { method: "POST", body: fd, credentials: "same-origin" })
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+          bar.classList.remove("on");
+          if(!j.ok){
+              list.innerHTML = '<div class="err">上传失败：' + esc(j.error || "未知错误") + '</div>';
+              return;
+          }
+          const rows = (j.results || []).map(function(x){
+              return x.ok
+                  ? '<div class="ok">✓ ' + esc(x.file) + ' → ' + esc(x.side || "") + '</div>'
+                  : '<div class="err">✗ ' + esc(x.file) + '：' + esc(x.error) + '</div>';
+          }).join("");
+          list.innerHTML = rows || "没有可上传的文件";
+          setTimeout(function(){ refreshData(); }, 400);
+      })
+      .catch(function(err){
+          bar.classList.remove("on");
+          list.innerHTML = '<div class="err">上传出错：' + esc(err) + '</div>';
+      });
+}
+
+/* ================= 零件历史切换 ================= */
+let PICK_PID = null;       // null = 跟随最新
+let CUR_PART = null;
+let CUR_LIST = [];
+
+function updatePartNav(list, idx){
+    const sel = document.getElementById("partPick");
+    if(!sel) return;
+    const box = document.getElementById("partSearch");
+    const q = (box && box.value ? box.value : "").trim().toLowerCase();
+    let recent = list.slice().reverse();
+    if(q){
+        recent = recent.filter(function(p){
+            return String(p.pid).toLowerCase().indexOf(q) >= 0 || (p.name || "").toLowerCase().indexOf(q) >= 0;
+        });
+    }
+    const choices=recent.map(p=>[String(p.pid), (p.state===1 ? "✓" : p.state===0 ? "✗" : "…") + " #" + p.pid + " " + (p.name || "")]);
+    const key=JSON.stringify(choices);
+    if (key !== sel.dataset.options) {
+        sel.replaceChildren(...choices.map(([pid,title])=>new Option(title,pid)));
+        sel.dataset.options=key;
+    }
+    sel.value = list[idx] ? String(list[idx].pid) : "";
+}
+
+function pickPart(pid){
+    PICK_PID = pid;
+    refreshData();
+}
+
+function stepPart(delta){
+    if(!CUR_LIST.length) return;
+    let idx = CUR_LIST.findIndex(function(p){ return String(p.pid) === String(CUR_PART && CUR_PART.pid); });
+    if(idx < 0) idx = CUR_LIST.length - 1;
+    const next = Math.min(CUR_LIST.length - 1, Math.max(0, idx + delta));
+    PICK_PID = String(CUR_LIST[next].pid);
+    if(next === CUR_LIST.length - 1) PICK_PID = null;   // 回到最新则恢复跟随
+    refreshData();
+}
+
+function initPartNav(){
+    const prev = document.getElementById("partPrev");
+    const next = document.getElementById("partNext");
+    const sel = document.getElementById("partPick");
+    const box = document.getElementById("partSearch");
+    if(box) box.oninput = function(){
+        const i = CUR_LIST.findIndex(function(p){ return CUR_PART && String(p.pid) === String(CUR_PART.pid); });
+        updatePartNav(CUR_LIST, i < 0 ? CUR_LIST.length - 1 : i);
+    };
+    if(prev) prev.onclick = function(){ stepPart(-1); };
+    if(next) next.onclick = function(){ stepPart(1); };
+    if(sel) sel.onchange = function(){ pickPart(sel.value); };
+}
+
+/* ================= 页面加载进度 ================= */
+const BOOT = {
+    value: 0,
+    timer: null,
+    set: function(v, text){
+        this.value = Math.max(this.value, Math.min(100, v));
+        const bar = document.getElementById("bootBar");
+        const pct = document.getElementById("bootPct");
+        const txt = document.getElementById("bootText");
+        if(bar) bar.style.width = this.value + "%";
+        if(pct) pct.textContent = Math.round(this.value);
+        if(txt && text) txt.textContent = text;
+    },
+    creep: function(until, speed){
+        const self = this;
+        clearInterval(this.timer);
+        this.timer = setInterval(function(){
+            if(self.value >= until){ clearInterval(self.timer); return; }
+            self.value += Math.random() * (speed || 1.6);
+            self.set(self.value);
+        }, 120);
+    },
+    done: function(){
+        clearInterval(this.timer);
+        this.set(100, "加载完成");
+        const boot = document.getElementById("boot");
+        if (!boot || boot.classList.contains("hide")) return;
+        setTimeout(function(){
+            boot.classList.add("hide");
+            setTimeout(function(){ boot.remove(); }, 500);
+        }, 320);
+    }
+};
+
+/* ================= 航空工业风：面板英文副标 / 遥测 ================= */
+const EN_LABELS = {
+    "监控": "REALTIME MONITOR",
+    "零件图片 · 六面图": "SIX-FACE VIEW",
+    "零件视图": "PART SPEC",
+    "合格率统计": "YIELD RATE",
+    "3D 模型": "3D SCAN MODEL",
+    "3D 模型自动旋转": "3D SCAN MODEL",
+    "零件报告": "INSPECTION REPORT"
+};
+
+function initAero(){
+    document.querySelectorAll(".panel-head h2").forEach(function(h){
+        const key = h.textContent.trim();
+        const en = EN_LABELS[key];
+        if(en && !h.querySelector(".en")){
+            h.insertAdjacentHTML("beforeend", '<span class="en">' + en + '</span>');
+        }
+    });
+
+    // 遥测由 /api/data 的 sensors 字段更新。
+}
+
+/* ---------------- 时钟 ---------------- */
+function pad(n){ return String(n).padStart(2, "0"); }
+function tick(){
+    const d = new Date();
+    document.getElementById("clock").innerText =
+        d.getFullYear() + "-" + pad(d.getMonth()+1) + "-" + pad(d.getDate()) +
+        "  " + pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
+}
+
+window.onload = function(){
+    try {initChart();} catch(err) {console.warn("图表组件不可用",err);}
+    try {
+        init3D();
+        buildModelTools(document.querySelector(".model"));
+    } catch(err) {
+        renderer=null;
+        modelHint("当前浏览器无法显示 3D 模型");
+        console.warn("3D 视图不可用",err);
+    }
+    tick();
+    setInterval(tick, 1000);
+    const initialPart = new URLSearchParams(location.search).get("pid");
+    if(initialPart && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}$/.test(initialPart)) PICK_PID = initialPart;
+    openEvents();
+    refreshData();
+    setInterval(refreshData, 2500);
+    setTimeout(function(){
+        resize3D();
+        BOOT.set(62, "初始化 3D 视图…");
+    }, 300);
+    initInteractions();
+    initPartNav();
+    initAero();
+    BOOT.set(18, "加载图表组件…");
+    BOOT.creep(45, 1.4);
+    setTimeout(function(){ if(!window.__bootData) BOOT.done(); }, 8000);
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,33 @@
+test_device_routes_require_token (__main__.InspectionHTTP.test_device_routes_require_token)
+检查设备入口缺令牌和错误令牌时的拒绝行为。 ... ok
+test_invalid_inputs_rejected_without_creating_parts (__main__.InspectionHTTP.test_invalid_inputs_rejected_without_creating_parts)
+非法输入应在写库前失败，不生成半成品零件记录。 ... ok
+test_partial_telemetry (__main__.InspectionHTTP.test_partial_telemetry)
+只更新部分指标，检查未上报的值是否保留。 ... ok
+test_preview_does_not_create_part (__main__.InspectionHTTP.test_preview_does_not_create_part)
+预览应只改变相机状态，不能凭空增加检测数量。 ... ok
+test_result_before_frame_and_pending_excluded_from_yield (__main__.InspectionHTTP.test_result_before_frame_and_pending_excluded_from_yield)
+先发结论再补图，同时验证无结论的零件不改变合格率分母。 ... ok
+test_six_cameras_concurrent_retry_and_result_after_frames (__main__.InspectionHTTP.test_six_cameras_concurrent_retry_and_result_after_frames)
+同一工件的六路上传并发抵达，验证重试后仍为一件且各视角可读。 ... ok
+test_stations_isolate_same_pid_camera_and_sensor (__main__.InspectionHTTP.test_stations_isolate_same_pid_camera_and_sensor)
+使用相同的编号和设备名，确认不同工位不串数据。 ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 1.457s
+
+OK
+test_missing_key (__main__.OSSAdapterTest.test_missing_key)
+验证 OSS 对象不存在时，适配器抛出与本地文件一致的 FileNotFoundError。 ... ok
+test_optional_cname (__main__.OSSAdapterTest.test_optional_cname)
+只检查 SDK 配置，不连接域名。启用自定义域名时必须给出完整 HTTPS 地址。 ... ok
+test_save_and_read (__main__.OSSAdapterTest.test_save_and_read)
+校验存储路径包含工位及内容散列，回读二进制与输入完全相同。 ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 1.876s
+
+OK
+PASS  原表单注册登录、Session 撤销、改密轮换、工位隔离、页面、上传、标注、CSV、PDF、备份
+PASS  同源 SSE 收到新遥测，数据库与看板数值一致
+PASS  后端重启、Session、18 张图片、3 个 GLB、遥测和零件记录

@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>流水线状况 · 航空零部件 3D 智能检测中心</title>
+<style>
+    :root{--bg:#060b15;--text:#e6efff;--sub:#8ba5c9;--accent:#4fb6ff;--accent2:#22e0d0;
+          --bad:#ff6b7d;--good:#3ee089;--warn:#ffd166}
+    *{margin:0;padding:0;box-sizing:border-box;font-family:"Microsoft YaHei","Segoe UI",sans-serif}
+    body{background:radial-gradient(900px 560px at 12% -10%,rgba(40,96,180,.26),transparent 62%),var(--bg);
+         color:var(--text);min-height:100vh;padding:14px 16px 40px}
+    .wrap{max-width:1200px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+    .grid{display:grid;grid-template-columns:1.25fr 1fr;gap:14px}
+    @media (max-width:1000px){.grid{grid-template-columns:1fr}}
+    .card{border-radius:12px;padding:16px 18px;background:linear-gradient(165deg,rgba(22,37,62,.94),rgba(8,15,27,.97));
+          border:1px solid rgba(34,211,238,.16)}
+    .card h2{font-size:13px;letter-spacing:2px;color:#9fc4ea;font-weight:600;margin-bottom:12px;
+             display:flex;align-items:center;gap:8px}
+    .card h2::before{content:"";width:3px;height:13px;border-radius:2px;
+                     background:linear-gradient(180deg,var(--accent),var(--accent2))}
+    .cam{position:relative;width:100%;aspect-ratio:16/9;border-radius:10px;overflow:hidden;
+         background:radial-gradient(circle at 50% 55%,rgba(30,90,170,.35),#050b16 72%);
+         border:1px solid rgba(34,211,238,.2);display:flex;align-items:center;justify-content:center}
+    .cam img{width:100%;height:100%;object-fit:cover;display:none}
+    .cam img.on{display:block}
+    .cam .ph{color:#5f7ba6;font-size:13px;letter-spacing:2px}
+    .cam-bar{display:flex;gap:8px;margin-top:10px;align-items:center}
+    .btn{padding:8px 14px;border-radius:8px;cursor:pointer;font-size:12.5px;border:0;font-weight:600;
+         color:#04121f;background:linear-gradient(90deg,#4fb6ff,#22e0d0)}
+    .btn.ghost{background:rgba(255,255,255,.05);color:#cfe4ff;border:1px solid rgba(120,170,255,.2);font-weight:400}
+    .hint{font-size:11.5px;color:#6f8fb6;margin-left:6px}
+    .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+    .stat{padding:12px;border-radius:10px;background:rgba(255,255,255,.03);border:1px solid rgba(120,170,255,.10);text-align:center}
+    .stat em{display:block;font-style:normal;font-size:11px;color:#7e9cbf;margin-bottom:5px}
+    .stat b{font-size:20px;color:#dbeaff}
+    .stat b.ok{color:#8df3bd}
+    .stat b.ng{color:#ffb3bd}
+    .bars{display:flex;align-items:flex-end;gap:6px;height:150px;padding:8px 4px 0;
+          border-bottom:1px solid rgba(120,170,255,.15)}
+    .bar-col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;height:100%}
+    .bar-col i{display:block;width:100%;border-radius:3px 3px 0 0;
+        background:linear-gradient(180deg,#22d3ee,#2563eb);min-height:2px;box-shadow:0 0 10px rgba(34,211,238,.35)}
+    .bar-col span{font-size:9.5px;color:#5f7ba6;font-family:Consolas,monospace}
+    table{width:100%;border-collapse:collapse;font-size:12.5px}
+    th,td{padding:8px 10px;text-align:left;border-bottom:1px solid rgba(120,160,220,.10)}
+    th{font-size:11.5px;color:#9fbcdd;font-weight:600}
+    td{color:#d7e6fa}
+    .pill{display:inline-block;padding:1px 8px;border-radius:5px;font-size:11px}
+    .pill.ok{color:#8df3bd;background:rgba(62,224,137,.12);border:1px solid rgba(62,224,137,.3)}
+    .pill.ng{color:#ffb3bd;background:rgba(255,107,125,.12);border:1px solid rgba(255,107,125,.3)}
+    .empty{padding:16px;text-align:center;color:#5f7ba6;font-size:12.5px}
+    .mono{font-family:Consolas,monospace}
+
+    /* ===== 小屏适配 ===== */
+    @media (max-width:760px){
+        body{padding:10px 10px 30px}
+        .wrap{gap:10px}
+        .card{padding:14px 12px}
+        .sum{grid-template-columns:repeat(2,1fr) !important}
+        .stats{grid-template-columns:repeat(2,1fr) !important}
+    }
+    .pill.pending{color:#ffd166;border:1px solid #ffd16650;background:#ffd16614}
+</style>
+</head>
+<body>
+<div class="wrap">
+    {% include "nav.html" %}
+
+    <div class="grid">
+        <div class="card">
+            <h2>工位相机预览</h2>
+            <div class="cam">
+                <img id="camImg" alt="">
+                <div class="ph" id="camPh">尚未打开预览</div>
+            </div>
+            <div class="cam-bar">
+                <button class="btn" id="camOn">打开预览</button>
+                <button class="btn ghost" id="camOff">关闭</button>
+                <span class="hint" id="camTip">显示本工位最近上传的画面</span>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>今日产线</h2>
+            <div class="stats" style="grid-template-columns:repeat(2,1fr);margin-bottom:10px">
+                <div class="stat"><em>今日检测</em><b>{{ stat.total_today }}</b></div>
+                <div class="stat"><em>今日合格率</em><b class="ok">{{ stat.rate_today }}%</b></div>
+                <div class="stat"><em>累计检测</em><b>{{ stat.total_all }}</b></div>
+                <div class="stat"><em>累计合格率</em><b class="ok">{{ stat.rate_all }}%</b></div>
+            </div>
+            <div class="stats">
+                <div class="stat"><em>合格</em><b class="ok">{{ stat.good_today }}</b></div>
+                <div class="stat"><em>不合格</em><b class="ng">{{ stat.bad_today }}</b></div>
+                <div class="stat"><em>相机</em><b style="font-size:13px">{{ '在线' if cam.running else '离线' }}</b></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>今日已判定零件数（按建档小时）</h2>
+        {% set maxn = (hours | map(attribute='n') | max) or 1 %}
+        <div class="bars">
+            {% for h in hours %}
+            <div class="bar-col" title="{{ h.h }}:00 · {{ h.n }} 件">
+                <i style="height:{{ (h.n / maxn * 100) | round(1) }}%"></i>
+                <span>{{ h.h }}</span>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>最近检测</h2>
+        {% if recent %}
+        <table>
+            <thead><tr><th>编号</th><th>名称</th><th>结果</th><th>瑕疵</th><th>时间</th></tr></thead>
+            <tbody>
+            {% for p in recent %}
+                <tr>
+                    <td class="mono">{{ p.pid }}</td>
+                    <td>{{ p.name or '—' }}</td>
+                    <td><span class="pill {{ 'ok' if p.state == 1 else 'ng' if p.state == 0 else 'pending' }}">{{ '合格' if p.state == 1 else '不合格' if p.state == 0 else '待判定' }}</span></td>
+                    <td>{{ p.defect_info or '未填写' }}</td>
+                    <td class="mono" style="font-size:11.5px">{{ p.create_time }}</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <div class="empty">还没有检测记录</div>
+        {% endif %}
+    </div>
+</div>
+
+<script>
+const img = document.getElementById("camImg");
+const ph = document.getElementById("camPh");
+const tip = document.getElementById("camTip");
+
+function show(on){
+    img.classList.toggle("on", on);
+    ph.style.display = on ? "none" : "block";
+}
+
+document.getElementById("camOn").onclick = function(){
+    tip.textContent = "正在启动…";
+    fetch("/camera/on", { method: "POST", credentials: "same-origin" })
+      .then(r => r.json())
+      .then(j => {
+          if(j.ok){ img.src = "/video_feed?ts=" + Date.now(); show(true); tip.textContent = "服务端画面"; }
+          else { tip.textContent = "打开失败：" + ((j.status && j.status.error) || ""); }
+      });
+};
+document.getElementById("camOff").onclick = function(){
+    fetch("/camera/off", { method: "POST", credentials: "same-origin" }).finally(function(){
+        img.removeAttribute("src"); show(false); tip.textContent = "已关闭";
+    });
+};
+</script>
+</body>
+</html>

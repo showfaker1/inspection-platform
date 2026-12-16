@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>个人中心 · 航空零部件 3D 智能检测中心</title>
+<style>
+    :root{
+        --bg:#060b15; --text:#e6efff; --sub:#8ba5c9; --accent:#4fb6ff; --accent2:#22e0d0;
+        --line:rgba(96,146,224,.16); --bad:#ff6b7d; --good:#3ee089; --warn:#ffd166;
+    }
+    *{margin:0;padding:0;box-sizing:border-box;font-family:"Microsoft YaHei","Segoe UI",sans-serif}
+    html,body{min-height:100%}
+    body{
+        background:
+            radial-gradient(1000px 600px at 10% -10%, rgba(40,96,180,.28), transparent 62%),
+            radial-gradient(900px 540px at 94% 112%, rgba(20,140,160,.18), transparent 60%),
+            var(--bg);
+        color:var(--text);padding:26px 18px 40px;
+    }
+    body::after{
+        content:"";position:fixed;inset:0;pointer-events:none;
+        background-image:linear-gradient(rgba(90,150,230,.045) 1px,transparent 1px),
+                         linear-gradient(90deg,rgba(90,150,230,.045) 1px,transparent 1px);
+        background-size:46px 46px;
+        mask-image:radial-gradient(circle at 50% 40%,#000 30%,transparent 85%);
+        -webkit-mask-image:radial-gradient(circle at 50% 40%,#000 30%,transparent 85%);
+    }
+    .wrap{position:relative;z-index:1;max-width:1200px;margin:0 auto}
+    .head{display:flex;align-items:center;gap:14px;margin-bottom:22px}
+    .avatar{
+        width:46px;height:46px;border-radius:12px;display:flex;align-items:center;justify-content:center;
+        font-size:19px;font-weight:600;color:#04121f;
+        background:linear-gradient(135deg,#4fb6ff,#22e0d0);box-shadow:0 6px 20px -8px rgba(79,182,255,.8);
+    }
+    .head h1{font-size:19px;letter-spacing:2px;font-weight:600}
+    .head p{font-size:11.5px;color:var(--sub);letter-spacing:1px;margin-top:3px}
+    .head .right{margin-left:auto;display:flex;gap:8px}
+    .link{
+        padding:7px 13px;border-radius:8px;font-size:12.5px;color:#cfe4ff;text-decoration:none;
+        background:rgba(255,255,255,.05);border:1px solid rgba(120,170,255,.18);transition:all .18s;
+    }
+    .link:hover{background:rgba(79,182,255,.16);border-color:rgba(79,182,255,.45)}
+    .card{
+        border-radius:14px;padding:20px 22px;margin-bottom:16px;
+        background:linear-gradient(165deg,rgba(22,37,62,.94),rgba(8,15,27,.97));
+        border:1px solid rgba(96,146,224,.20);
+        box-shadow:0 24px 60px -30px #000;
+    }
+    .card h2{font-size:13px;letter-spacing:2px;color:#9fc4ea;font-weight:600;margin-bottom:14px;
+        display:flex;align-items:center;gap:8px}
+    .card h2::before{content:"";width:3px;height:13px;border-radius:2px;
+        background:linear-gradient(180deg,var(--accent),var(--accent2))}
+    .kv{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+    .kv div{padding:12px;border-radius:10px;background:rgba(255,255,255,.03);
+        border:1px solid rgba(120,170,255,.10)}
+    .kv em{display:block;font-style:normal;font-size:11px;color:#7e9cbf;letter-spacing:1px;margin-bottom:6px}
+    .kv b{font-size:15px;letter-spacing:.5px;font-weight:600;color:#dbeaff}
+    .kv b.mono{font-family:Consolas,monospace;color:#8fd0ff}
+    .row{display:flex;gap:12px;flex-wrap:wrap}
+    .field{flex:1 1 180px}
+    .field label{display:block;font-size:11.5px;color:#8fb0d6;letter-spacing:1px;margin-bottom:7px}
+    .field input{
+        width:100%;padding:10px 12px;border-radius:9px;font-size:13.5px;color:var(--text);
+        background:rgba(255,255,255,.045);border:1px solid rgba(120,170,255,.18);outline:none;
+        transition:all .18s;
+    }
+    .field input:focus{border-color:rgba(79,182,255,.6);background:rgba(79,182,255,.08)}
+    .btn{
+        margin-top:14px;padding:10px 20px;border-radius:9px;cursor:pointer;font-size:13px;
+        letter-spacing:1.5px;color:#04121f;font-weight:600;border:0;
+        background:linear-gradient(90deg,#4fb6ff,#22e0d0);transition:filter .18s;
+    }
+    .btn:hover{filter:brightness(1.08)}
+    .btn.ghost{background:rgba(255,107,125,.14);color:#ffb3bd;border:1px solid rgba(255,107,125,.4)}
+    .btn.ghost:hover{background:rgba(255,107,125,.24)}
+    .msg{margin-top:12px;font-size:12.5px;letter-spacing:.5px}
+    .msg.err{color:var(--bad)}
+    .msg.ok{color:var(--good)}
+    .danger{border-color:rgba(255,107,125,.28);
+        background:linear-gradient(165deg,rgba(46,20,28,.85),rgba(14,10,16,.95))}
+    .danger h2::before{background:linear-gradient(180deg,#ff6b7d,#ff9aa6)}
+    .hint{font-size:11.5px;color:#7e93ad;line-height:1.9;margin-bottom:14px}
+
+    .tbl{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:6px}
+    .tbl th,.tbl td{padding:9px 10px;text-align:left;border-bottom:1px solid rgba(120,160,220,.12)}
+    .tbl th{font-size:11.5px;color:#9fbcdd;font-weight:600;letter-spacing:.5px}
+    .tbl td{color:#d7e6fa}
+    .tbl tr:hover td{background:rgba(79,182,255,.05)}
+    .role{display:inline-block;padding:1px 7px;border-radius:5px;font-size:10.5px;letter-spacing:.5px}
+    .role.admin{color:#ffe1a3;background:rgba(255,209,102,.12);border:1px solid rgba(255,209,102,.35)}
+    .role.user{color:#9fc4ea;background:rgba(79,182,255,.10);border:1px solid rgba(79,182,255,.25)}
+    .del{
+        padding:4px 10px;border-radius:7px;cursor:pointer;font-size:11.5px;
+        color:#ffb3bd;background:rgba(255,107,125,.12);border:1px solid rgba(255,107,125,.35);
+        transition:all .18s;
+    }
+    .del:hover{background:rgba(255,107,125,.24)}
+    .del[disabled]{opacity:.45;cursor:not-allowed}
+    .keywrap{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
+    .keywrap .field{flex:1 1 260px}
+
+    .mono{font-family:Consolas,monospace}
+
+    /* ===== 不同宽度自适应 ===== */
+    .head{flex-wrap:wrap;row-gap:10px}
+    .head h1{word-break:break-all;max-width:min(520px,60vw)}
+    .head .right{flex-wrap:wrap;justify-content:flex-end}
+    .kv{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
+    @media (max-width:760px){
+        body{padding:10px 10px 30px}
+        .card{padding:16px 14px}
+        .head h1{font-size:16px}
+        .head .right{margin-left:0;width:100%;justify-content:flex-start}
+        .row{flex-direction:column}
+        .field{flex:1 1 auto;width:100%}
+    }
+</style>
+</head>
+<body>
+<div class="wrap">
+    {% include "nav.html" %}
+    <div class="head">
+        <div class="avatar">{{ user.username[0] }}</div>
+        <div>
+            <h1>{{ user.username }}</h1>
+            <p>工位 {{ user.station }} · 个人中心</p>
+        </div>
+        <div class="right">
+            <a class="link" href="/upload">批量上传</a>
+            <a class="link" href="/backups">数据与备份</a>
+            <a class="link" href="/agent">设备接入</a>
+            <a class="link" href="/">返回看板</a>
+            <a class="link" href="/logout">退出登录</a>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>账号信息</h2>
+        <div class="kv">
+            <div><em>账号</em><b>{{ user.username }}</b></div>
+            <div><em>工位</em><b class="mono">{{ user.station }}</b></div>
+            <div><em>注册时间</em><b style="font-size:12.5px">{{ user.created_at or '—' }}</b></div>
+        </div>
+        <div class="hint" style="margin-top:14px;margin-bottom:0">
+            每个账号绑定一个独立工位，只能看到本工位的检测数据；其他工位的数据完全隔离。
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>修改密码</h2>
+        <form method="post">
+            <input type="hidden" name="action" value="password">
+            <div class="row">
+                <div class="field">
+                    <label>原密码</label>
+                    <input type="password" name="old" required maxlength="64">
+                </div>
+                <div class="field">
+                    <label>新密码</label>
+                    <input type="password" name="new" required minlength="6" maxlength="64"
+                           placeholder="至少 6 位">
+                </div>
+            </div>
+            <button class="btn" type="submit">保存新密码</button>
+            {% if ok %}<div class="msg ok">{{ ok }}</div>{% endif %}
+            {% if msg %}<div class="msg err">{{ msg }}</div>{% endif %}
+        </form>
+    </div>
+
+
+    <div class="card">
+        <h2>管理权限</h2>
+        {% if not is_admin %}
+        {% if admin_key_enabled %}
+        <div class="hint">输入管理密钥后，可查看账号列表、维护人员名单并导出本工位备份。请妥善保管密钥。</div>
+        <form method="post">
+            <input type="hidden" name="action" value="activate_key">
+            <div class="keywrap">
+                <div class="field">
+                    <label>管理密钥</label>
+                    <input name="key" type="password" required autocomplete="off" placeholder="输入管理密钥">
+                </div>
+                <button class="btn" type="submit" style="margin-top:0">激活管理权限</button>
+            </div>
+        </form>
+        {% else %}
+        <div class="hint">当前账号为普通账号。服务器未开放管理密钥激活。</div>
+        {% endif %}
+        {% else %}
+        <div class="hint">当前账号为管理员，可查看下列账号信息、维护人员名单并导出本工位备份。账号删除功能已禁用。</div>
+        <table class="tbl">
+            <thead>
+                <tr><th>账号</th><th>工位</th><th>角色</th><th>零件数</th><th>注册时间</th><th style="text-align:right">备注</th></tr>
+            </thead>
+            <tbody>
+            {% for a in accounts %}
+                <tr>
+                    <td>{{ a['username'] }}</td>
+                    <td class="mono">{{ a['station'] }}</td>
+                    <td><span class="role {{ 'admin' if a['role'] == 'admin' else 'user' }}">
+                        {{ '管理员' if a['role'] == 'admin' else '普通' }}</span></td>
+                    <td>{{ a['parts'] }}</td>
+                    <td style="font-size:11.5px">{{ a['created_at'] or '—' }}</td>
+                    <td style="text-align:right">
+                        {% if a['id'] == user.id %}
+                        <span class="hint" style="font-size:11px">当前账号</span>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        {% if not initial_admin %}
+        <form method="post" style="margin-top:14px">
+            <input type="hidden" name="action" value="revoke_key">
+            <button class="btn ghost" type="submit">撤销本账号的管理权限</button>
+        </form>
+        {% endif %}
+        {% endif %}
+    </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>今日工作人员名单 · 航空零部件 3D 智能检测中心</title>
+<style>
+    :root{--bg:#060b15;--text:#e6efff;--sub:#8ba5c9;--accent:#4fb6ff;--accent2:#22e0d0;
+          --bad:#ff6b7d;--good:#3ee089;--warn:#ffd166}
+    *{margin:0;padding:0;box-sizing:border-box;font-family:"Microsoft YaHei","Segoe UI",sans-serif}
+    body{background:radial-gradient(900px 560px at 12% -10%,rgba(40,96,180,.26),transparent 62%),var(--bg);
+         color:var(--text);min-height:100vh;padding:14px 16px 40px}
+    .wrap{max-width:1200px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+    .card{border-radius:12px;padding:18px 20px;background:linear-gradient(165deg,rgba(22,37,62,.94),rgba(8,15,27,.97));
+          border:1px solid rgba(34,211,238,.16)}
+    .card h2{font-size:13px;letter-spacing:2px;color:#9fc4ea;font-weight:600;margin-bottom:12px;
+             display:flex;align-items:center;gap:8px}
+    .card h2::before{content:"";width:3px;height:13px;border-radius:2px;
+                     background:linear-gradient(180deg,var(--accent),var(--accent2))}
+    .card h2 span{font-size:11px;color:#5f7ba6;letter-spacing:0;margin-left:auto;font-weight:400}
+    table{width:100%;border-collapse:collapse;font-size:13px}
+    th,td{padding:9px 10px;text-align:left;border-bottom:1px solid rgba(120,160,220,.10)}
+    th{font-size:11.5px;color:#9fbcdd;font-weight:600}
+    td{color:#d7e6fa}
+    tr:hover td{background:rgba(79,182,255,.05)}
+    .empty{color:#5f7ba6;font-size:12.5px;padding:14px 4px}
+    .form{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px}
+    .form label{font-size:11.5px;color:#8fb0d6;display:block;margin-bottom:5px}
+    .form input{width:150px;padding:8px 10px;border-radius:8px;font-size:13px;color:var(--text);
+                background:rgba(255,255,255,.045);border:1px solid rgba(120,170,255,.18);outline:none}
+    .form input:focus{border-color:rgba(79,182,255,.6)}
+    .btn{padding:8px 16px;border-radius:8px;cursor:pointer;font-size:12.5px;border:0;font-weight:600;
+         color:#04121f;background:linear-gradient(90deg,#4fb6ff,#22e0d0)}
+    .btn.ghost{background:rgba(255,107,125,.14);color:#ffb3bd;border:1px solid rgba(255,107,125,.35);font-weight:400}
+    .msg{font-size:12.5px;color:var(--warn);margin-bottom:10px}
+    .pill{display:inline-block;padding:1px 8px;border-radius:5px;font-size:11px}
+    .pill.ok{color:#8df3bd;background:rgba(62,224,137,.12);border:1px solid rgba(62,224,137,.3)}
+    .two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+    @media (max-width:900px){.two{grid-template-columns:1fr}}
+
+    /* ===== 小屏适配 ===== */
+    @media (max-width:760px){
+        body{padding:10px 10px 30px}
+        .wrap{gap:10px}
+        .card{padding:14px 12px}
+        .sum{grid-template-columns:repeat(2,1fr) !important}
+        .stats{grid-template-columns:repeat(2,1fr) !important}
+    }
+</style>
+</head>
+<body>
+<div class="wrap">
+    {% include "nav.html" %}
+
+    <div class="card">
+        <h2>今日工作人员名单 <span>{{ today }}</span></h2>
+        {% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
+        <div class="two">
+            <div>
+                <h2 style="font-size:12px">今日登入账号</h2>
+                {% if online %}
+                <table>
+                    <thead><tr><th>账号</th><th>工位</th><th>最近登入</th></tr></thead>
+                    <tbody>
+                    {% for u in online %}
+                        <tr><td>{{ u.username }}</td><td>{{ u.station }}</td><td>{{ u.last_login }}</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+                {% else %}
+                <div class="empty">今天还没有账号登入</div>
+                {% endif %}
+            </div>
+
+            <div>
+                <h2 style="font-size:12px">手动登记名单</h2>
+                {% if is_admin %}
+                <form class="form" method="post">
+                    <input type="hidden" name="action" value="add">
+                    <div><label>姓名</label><input name="name" required maxlength="20" placeholder="张三"></div>
+                    <div><label>职责</label><input name="role" maxlength="20" placeholder="检验员"></div>
+                    <div><label>班次</label><input name="shift" maxlength="20" placeholder="白班"></div>
+                    <button class="btn" type="submit">添加</button>
+                </form>
+                {% endif %}
+
+                {% if manual %}
+                <table>
+                    <thead><tr><th>姓名</th><th>职责</th><th>班次</th>{% if is_admin %}<th></th>{% endif %}</tr></thead>
+                    <tbody>
+                    {% for m in manual %}
+                        <tr>
+                            <td>{{ m.name }}</td>
+                            <td>{{ m.role or '—' }}</td>
+                            <td>{{ m.shift or '—' }}</td>
+                            {% if is_admin %}
+                            <td style="text-align:right">
+                                <form method="post" style="display:inline" data-display="{{ m.name }}" onsubmit="return confirm('移除 ' + this.dataset.display + '？');">
+                                    <input type="hidden" name="action" value="del">
+                                    <input type="hidden" name="id" value="{{ m.id }}">
+                                    <button class="btn ghost" type="submit">移除</button>
+                                </form>
+                            </td>
+                            {% endif %}
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+                {% else %}
+                <div class="empty">还没有手动登记的工作人员{% if not is_admin %}（需管理员添加）{% endif %}</div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+</body>
+</html>

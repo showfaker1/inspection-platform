@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>数据库 · 航空零部件 3D 智能检测中心</title>
+<style>
+    :root{--bg:#060b15;--text:#e6efff;--sub:#8ba5c9;--accent:#4fb6ff;--accent2:#22e0d0;
+          --bad:#ff6b7d;--good:#3ee089;--warn:#ffd166}
+    *{margin:0;padding:0;box-sizing:border-box;font-family:"Microsoft YaHei","Segoe UI",sans-serif}
+    body{background:radial-gradient(900px 560px at 12% -10%,rgba(40,96,180,.26),transparent 62%),var(--bg);
+         color:var(--text);min-height:100vh;padding:14px 16px 40px}
+    .wrap{max-width:1200px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+    .card{border-radius:12px;padding:16px 18px;background:linear-gradient(165deg,rgba(22,37,62,.94),rgba(8,15,27,.97));
+          border:1px solid rgba(34,211,238,.16)}
+    .card h2{font-size:13px;letter-spacing:2px;color:#9fc4ea;font-weight:600;margin-bottom:12px;
+             display:flex;align-items:center;gap:8px}
+    .card h2::before{content:"";width:3px;height:13px;border-radius:2px;
+                     background:linear-gradient(180deg,var(--accent),var(--accent2))}
+    .sum{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-bottom:4px}
+    .sum div{padding:11px;border-radius:10px;background:rgba(255,255,255,.03);border:1px solid rgba(120,170,255,.10);text-align:center}
+    .sum em{display:block;font-style:normal;font-size:11px;color:#7e9cbf;margin-bottom:4px}
+    .sum b{font-size:17px;color:#dbeaff}
+    .bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+    .bar input{padding:8px 11px;border-radius:8px;font-size:13px;color:var(--text);
+               background:rgba(255,255,255,.045);border:1px solid rgba(120,170,255,.18);outline:none;width:200px}
+    .bar select{padding:8px 10px;border-radius:8px;font-size:13px;color:var(--text);
+                background:rgba(255,255,255,.045);border:1px solid rgba(120,170,255,.18);outline:none}
+    .bar button,.bar a.btn{padding:8px 14px;border-radius:8px;cursor:pointer;font-size:12.5px;border:0;
+        color:#04121f;font-weight:600;background:linear-gradient(90deg,#4fb6ff,#22e0d0);text-decoration:none}
+    .bar a.ghost{background:rgba(255,255,255,.05);color:#cfe4ff;border:1px solid rgba(120,170,255,.2);font-weight:400}
+    table{width:100%;border-collapse:collapse;font-size:12.5px}
+    th,td{padding:8px 10px;text-align:left;border-bottom:1px solid rgba(120,160,220,.10)}
+    th{font-size:11.5px;color:#9fbcdd;font-weight:600;position:sticky;top:0;background:#0d1826}
+    td{color:#d7e6fa}
+    tr:hover td{background:rgba(79,182,255,.05)}
+    .mono{font-family:Consolas,monospace}
+    .pill{display:inline-block;padding:1px 8px;border-radius:5px;font-size:11px}
+    .pill.ok{color:#8df3bd;background:rgba(62,224,137,.12);border:1px solid rgba(62,224,137,.3)}
+    .pill.ng{color:#ffb3bd;background:rgba(255,107,125,.12);border:1px solid rgba(255,107,125,.3)}
+    .pager{display:flex;gap:8px;align-items:center;margin-top:12px;font-size:12.5px;color:#8ba5c9}
+    .pager a{padding:4px 10px;border-radius:6px;color:#cfe4ff;text-decoration:none;
+             background:rgba(255,255,255,.05);border:1px solid rgba(120,170,255,.18)}
+    .empty{padding:20px;text-align:center;color:#5f7ba6}
+
+    /* ===== 小屏适配 ===== */
+    @media (max-width:760px){
+        body{padding:10px 10px 30px}
+        .wrap{gap:10px}
+        .card{padding:14px 12px}
+        .sum{grid-template-columns:repeat(2,1fr) !important}
+        .stats{grid-template-columns:repeat(2,1fr) !important}
+    }
+    .pill.pending{color:#ffd166;border:1px solid #ffd16650;background:#ffd16614}
+</style>
+</head>
+<body>
+<div class="wrap">
+    {% include "nav.html" %}
+
+    <div class="card">
+        <h2>数据库概览</h2>
+        <div class="sum">
+            <div><em>{{ '匹配零件' if q or state else '本工位零件' }}</em><b>{{ total }}</b></div>
+            <div><em>可见账号</em><b>{{ users }}</b></div>
+            <div><em>零件记录文本</em><b>{{ '%.1f' % (stats.db / 1048576) }} MB</b></div>
+            <div><em>照片</em><b>{{ '%.1f' % (stats.imgs / 1048576) }} MB</b></div>
+            <div><em>3D 模型</em><b>{{ '%.1f' % (stats.models / 1048576) }} MB</b></div>
+            <div><em>备份</em><b>{{ stats.backup_count }} 份</b></div>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>零件数据</h2>
+        <form class="bar" method="get">
+            <input name="q" value="{{ q }}" placeholder="搜索编号 / 名称">
+            <select name="state">
+                <option value="" {{ 'selected' if state == '' else '' }}>全部结果</option>
+                <option value="1" {{ 'selected' if state == '1' else '' }}>仅合格</option>
+                <option value="0" {{ 'selected' if state == '0' else '' }}>仅不合格</option>
+            </select>
+            <button type="submit">查询</button>
+            <a class="btn ghost" href="/database">重置</a>
+            <a class="btn ghost" href="/part/new">＋ 新建零件</a>
+            <a class="btn ghost" href="/export.csv">导出 CSV</a>
+            <a class="btn ghost" href="/backups">备份管理</a>
+        </form>
+
+        {% if rows %}
+        <table>
+            <thead>
+            <tr><th>编号</th><th>名称</th><th>结果</th><th>六面图</th><th>标注</th><th>3D</th><th>上传报告</th><th>录入时间</th><th>操作</th></tr>
+            </thead>
+            <tbody>
+            {% for r in rows %}
+                <tr>
+                    <td class="mono">{{ r.pid }}</td>
+                    <td>{{ r.name or '—' }}</td>
+                    <td><span class="pill {{ 'ok' if r.state == 1 else 'ng' if r.state == 0 else 'pending' }}">{{ '合格' if r.state == 1 else '不合格' if r.state == 0 else '待判定' }}</span></td>
+                    <td>{{ r.pics }}/6</td>
+                    <td>{{ r.boxes }}</td>
+                    <td>{{ '有' if r.model_3d else '—' }}</td>
+                    <td>{{ '有' if r.report else '—' }}</td>
+                    <td class="mono" style="font-size:11.5px">{{ r.create_time }}</td>
+                    <td style="white-space:nowrap">
+                        <a class="btn ghost" href="/?pid={{ r.pid }}">看板</a>
+                        <a class="btn ghost" href="/part/{{ r.pid }}/edit">编辑</a>
+                        <a class="btn ghost" href="/report/{{ r.pid }}.pdf">PDF</a>
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+
+        <div class="pager">
+            <span>共 {{ total }} 条 · 第 {{ page }} / {{ pages }} 页</span>
+            {% if page > 1 %}<a href="?q={{ q|urlencode }}&state={{ state }}&page={{ page - 1 }}">上一页</a>{% endif %}
+            {% if page < pages %}<a href="?q={{ q|urlencode }}&state={{ state }}&page={{ page + 1 }}">下一页</a>{% endif %}
+        </div>
+        {% else %}
+        <div class="empty">没有匹配的零件数据</div>
+        {% endif %}
+    </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>数据与备份 · 航空零部件 3D 智能检测中心</title>
+<style>
+    :root{--bg:#060b15;--text:#e6efff;--sub:#8ba5c9;--accent:#4fb6ff;--accent2:#22e0d0;
+          --bad:#ff6b7d;--good:#3ee089;--warn:#ffd166}
+    *{margin:0;padding:0;box-sizing:border-box;font-family:"Microsoft YaHei","Segoe UI",sans-serif}
+    body{background:radial-gradient(900px 560px at 12% -10%,rgba(40,96,180,.28),transparent 62%),var(--bg);
+         color:var(--text);min-height:100vh;padding:26px 18px 40px}
+    .wrap{max-width:1200px;margin:0 auto}
+    .head{display:flex;align-items:center;gap:14px;margin-bottom:20px}
+    .head h1{font-size:19px;letter-spacing:2px}
+    .head p{font-size:11.5px;color:var(--sub);margin-top:4px}
+    .head .right{margin-left:auto;display:flex;gap:8px}
+    .link{padding:7px 13px;border-radius:8px;font-size:12.5px;color:#cfe4ff;text-decoration:none;
+          background:rgba(255,255,255,.05);border:1px solid rgba(120,170,255,.18)}
+    .link:hover{background:rgba(79,182,255,.16)}
+    .card{border-radius:14px;padding:20px 22px;margin-bottom:16px;
+          background:linear-gradient(165deg,rgba(22,37,62,.94),rgba(8,15,27,.97));
+          border:1px solid rgba(96,146,224,.2)}
+    .card h2{font-size:13px;letter-spacing:2px;color:#9fc4ea;font-weight:600;margin-bottom:14px;
+             display:flex;align-items:center;gap:8px}
+    .card h2::before{content:"";width:3px;height:13px;border-radius:2px;
+                     background:linear-gradient(180deg,var(--accent),var(--accent2))}
+    .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+    .stat{padding:14px;border-radius:10px;background:rgba(255,255,255,.03);
+          border:1px solid rgba(120,170,255,.10);text-align:center}
+    .stat em{display:block;font-style:normal;font-size:11px;color:#7e9cbf;letter-spacing:1px;margin-bottom:6px}
+    .stat b{font-size:18px;color:#dbeaff;font-variant-numeric:tabular-nums}
+    .stat b.hi{color:var(--warn)}
+    .tbl{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:4px}
+    .tbl th,.tbl td{padding:9px 10px;text-align:left;border-bottom:1px solid rgba(120,160,220,.12)}
+    .tbl th{font-size:11.5px;color:#9fbcdd;font-weight:600}
+    .tbl td{color:#d7e6fa}
+    .tbl tr:hover td{background:rgba(79,182,255,.05)}
+    .btn{padding:8px 16px;border-radius:8px;cursor:pointer;font-size:12.5px;letter-spacing:1px;
+         color:#04121f;font-weight:600;border:0;background:linear-gradient(90deg,#4fb6ff,#22e0d0)}
+    .btn:hover{filter:brightness(1.08)}
+    .hint{font-size:11.5px;color:#7e93ad;line-height:1.9;margin-top:10px}
+    .mono{font-family:Consolas,monospace}
+    .empty{padding:16px;text-align:center;color:#6f8fb6;font-size:12.5px}
+
+    /* ===== 小屏适配 ===== */
+    @media (max-width:760px){
+        body{padding:10px 10px 30px}
+        .wrap{gap:10px}
+        .card{padding:14px 12px}
+        .sum{grid-template-columns:repeat(2,1fr) !important}
+        .stats{grid-template-columns:repeat(2,1fr) !important}
+    }
+</style>
+</head>
+<body>
+<div class="wrap">
+    {% include "nav.html" %}
+    <div class="head">
+        <div>
+            <h1>数据与备份</h1>
+            <p>工位 {{ user.station }} · 手动导出 · 北京时间</p>
+        </div>
+        <div class="right">
+            <a class="link" href="/profile">个人中心</a>
+            <a class="link" href="/">返回看板</a>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>存储占用</h2>
+        <div class="stats">
+            <div class="stat"><em>零件记录文本</em><b>{{ '%.1f' % (stats.db / 1048576) }} MB</b></div>
+            <div class="stat"><em>照片</em><b>{{ '%.1f' % (stats.imgs / 1048576) }} MB</b></div>
+            <div class="stat"><em>3D 模型</em><b>{{ '%.1f' % (stats.models / 1048576) }} MB</b></div>
+            <div class="stat"><em>备份占用</em><b class="hi">{{ '%.1f' % (stats.backups / 1048576) }} MB</b></div>
+        </div>
+        <div class="hint">
+            本工位共 {{ stats.backup_count }} 份
+            · 最近一次 {{ stats.last_str }}
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>备份列表</h2>
+        {% if backups %}
+        <table class="tbl">
+            <thead><tr><th>文件</th><th>大小</th><th>操作</th></tr></thead>
+            <tbody>
+            {% for b in backups %}
+                <tr>
+                    <td class="mono">{{ b.name }}</td>
+                    <td>{{ '%.1f' % (b.size / 1048576) }} MB</td>
+                    <td style="white-space:nowrap">
+                        {% if is_admin %}
+                        <a class="link" href="/backups/{{ b.name[:-4] }}.zip">下载</a>
+                        {% else %}
+                        <span class="hint">仅管理员可操作</span>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <div class="empty">本工位尚未创建备份</div>
+        {% endif %}
+
+        {% if is_admin %}
+        <form method="post" action="/backups/create" style="margin-top:14px">
+            <button class="btn" type="submit">立即备份</button>
+        </form>
+        <div class="hint">
+            ZIP 包含本工位的零件与标注、传感器记录、相机信息、排班记录，以及已归档的照片、3D 模型和报告。<br>
+            数据以 JSON 格式导出，不包含登录账号、会话或实时预览图。请下载后另存到可靠的存储设备。此页面不支持在线恢复。
+        </div>
+        {% else %}
+        <div class="hint">仅管理员可创建和下载本工位的备份。</div>
+        {% endif %}
+    </div>
+</div>
+</body>
+</html>

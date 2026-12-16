@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{ '新建零件' if mode == 'new' else '编辑零件' }} · 航空零部件 3D 智能检测中心</title>
+<style>
+    :root{--bg:#060b15;--text:#e6efff;--sub:#8ba5c9;--accent:#4fb6ff;--accent2:#22e0d0;
+          --bad:#ff6b7d;--good:#3ee089;--warn:#ffd166}
+    *{margin:0;padding:0;box-sizing:border-box;font-family:"Microsoft YaHei","Segoe UI",sans-serif}
+    body{background:radial-gradient(900px 560px at 12% -10%,rgba(40,96,180,.26),transparent 62%),var(--bg);
+         color:var(--text);min-height:100vh;padding:14px 16px 40px}
+    .wrap{max-width:1200px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+    .card{border-radius:14px;padding:22px 24px;background:linear-gradient(165deg,rgba(22,37,62,.94),rgba(8,15,27,.97));
+          border:1px solid rgba(34,211,238,.16)}
+    .card h2{font-size:14px;letter-spacing:2px;color:#cfe4ff;font-weight:600;margin-bottom:18px;
+             display:flex;align-items:center;gap:8px}
+    .card h2::before{content:"";width:3px;height:14px;border-radius:2px;
+                     background:linear-gradient(180deg,var(--accent),var(--accent2))}
+    .row{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:14px}
+    .field{flex:1 1 220px}
+    .field label{display:block;font-size:11.5px;color:#8fb0d6;letter-spacing:1px;margin-bottom:6px}
+    .field input,.field select,.field textarea{
+        width:100%;padding:10px 12px;border-radius:9px;font-size:13.5px;color:var(--text);
+        background:rgba(255,255,255,.045);border:1px solid rgba(120,170,255,.18);outline:none;
+        font-family:inherit;
+    }
+    .field textarea{min-height:70px;resize:vertical}
+    .field input:focus,.field select:focus,.field textarea:focus{border-color:rgba(79,182,255,.6)}
+    .field input[readonly]{opacity:.6}
+    .btns{display:flex;gap:10px;margin-top:6px}
+    .btn{padding:10px 22px;border-radius:9px;cursor:pointer;font-size:13px;border:0;font-weight:600;
+         color:#04121f;background:linear-gradient(90deg,#4fb6ff,#22e0d0);letter-spacing:1px}
+    .btn.ghost{background:rgba(255,255,255,.05);color:#cfe4ff;border:1px solid rgba(120,170,255,.2);font-weight:400}
+    .msg{font-size:12.5px;color:var(--warn);margin-bottom:12px}
+    .hint{font-size:11.5px;color:#6f8fb6;line-height:1.9;margin-top:12px}
+
+    /* ===== 小屏适配 ===== */
+    @media (max-width:760px){
+        body{padding:10px 10px 30px}
+        .wrap{gap:10px}
+        .card{padding:14px 12px}
+        .sum{grid-template-columns:repeat(2,1fr) !important}
+        .stats{grid-template-columns:repeat(2,1fr) !important}
+    }
+</style>
+</head>
+<body>
+<div class="wrap">
+    {% include "nav.html" %}
+
+    <div class="card">
+        <h2>{{ '新建零件档案' if mode == 'new' else '编辑零件档案' }}</h2>
+        {% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
+
+        <form method="post">
+            <div class="row">
+                <div class="field" style="flex:1 1 160px">
+                    <label>零件编号</label>
+                    {% if mode == 'new' %}
+                    <input name="pid" value="{{ next_pid }}" placeholder="留空自动分配">
+                    {% else %}
+                    <input value="{{ part.pid }}" readonly>
+                    {% endif %}
+                </div>
+                <div class="field">
+                    <label>零件名称</label>
+                    <input name="name" value="{{ part.name if part else '' }}" maxlength="40" placeholder="例如：法兰盘 A">
+                </div>
+                <div class="field" style="flex:1 1 140px">
+                    <label>检测结果</label>
+                    <select name="state" required>
+                        {% if not part or part.state is none %}<option selected disabled value="">请选择检测结果</option>{% endif %}
+                        <option value="1" {{ 'selected' if part and part.state == 1 else '' }}>合格</option>
+                        <option value="0" {{ 'selected' if part and part.state == 0 else '' }}>不合格</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="row">
+                <div class="field">
+                    <label>检测数据</label>
+                    <textarea name="test_data" maxlength="200" placeholder="例如：外径 80.02 / 内径 30.01 / 厚度 12.00">{{ part.test_data if part else '' }}</textarea>
+                </div>
+            </div>
+
+            <div class="row">
+                <div class="field">
+                    <label>瑕疵信息</label>
+                    <textarea name="defect_info" maxlength="200" placeholder="例如：第 3 齿面轻微划伤">{{ part.defect_info if part else '' }}</textarea>
+                </div>
+            </div>
+
+            <div class="btns">
+                <button class="btn" type="submit">{{ '创建' if mode == 'new' else '保存修改' }}</button>
+                <a class="btn ghost" href="/database" style="text-decoration:none;display:inline-flex;align-items:center">取消</a>
+            </div>
+        </form>
+
+        <div class="hint">
+            请在主页面双击“零件报告”上传照片、模型或 PDF。双击六面图后可标注缺陷。<br>
+            编号在同一工位内唯一，重复会提示。
+        </div>
+    </div>
+</div>
+</body>
+</html>

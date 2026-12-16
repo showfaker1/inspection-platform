@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>批量上传 · 航空零部件 3D 智能检测中心</title>
+<style>
+    :root{--bg:#060b15;--text:#e6efff;--sub:#8ba5c9;--accent:#4fb6ff;--accent2:#22e0d0;--bad:#ff6b7d;--good:#3ee089}
+    *{margin:0;padding:0;box-sizing:border-box;font-family:"Microsoft YaHei","Segoe UI",sans-serif}
+    body{background:radial-gradient(900px 560px at 12% -10%,rgba(40,96,180,.28),transparent 62%),var(--bg);
+         color:var(--text);min-height:100vh;padding:26px 18px}
+    .wrap{max-width:1200px;margin:0 auto}
+    .head{display:flex;align-items:center;gap:14px;margin-bottom:20px}
+    .head h1{font-size:19px;letter-spacing:2px}
+    .head p{font-size:11.5px;color:var(--sub);margin-top:4px}
+    .head a{margin-left:auto;padding:7px 13px;border-radius:8px;font-size:12.5px;color:#cfe4ff;
+        text-decoration:none;background:rgba(255,255,255,.05);border:1px solid rgba(120,170,255,.18)}
+    .card{border-radius:14px;padding:22px;background:linear-gradient(165deg,rgba(22,37,62,.94),rgba(8,15,27,.97));
+        border:1px solid rgba(96,146,224,.2)}
+    .drop{border:2px dashed rgba(96,150,220,.35);border-radius:12px;padding:44px 20px;text-align:center;
+        cursor:pointer;transition:all .18s;background:rgba(79,182,255,.04)}
+    .drop:hover,.drop.over{border-color:rgba(79,182,255,.8);background:rgba(79,182,255,.1)}
+    .drop .t{font-size:15px;color:#cfe4ff;letter-spacing:1px;margin-bottom:8px}
+    .drop .s{font-size:12px;color:#6f8fb6;line-height:1.9}
+    .res{margin-top:18px;font-size:12.5px;line-height:1.9;max-height:340px;overflow:auto}
+    .res .ok{color:#8df3bd}
+    .res .err{color:#ffb3bd}
+    .bar{height:3px;border-radius:2px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:14px;display:none}
+    .bar.on{display:block}
+    .bar i{display:block;height:100%;width:30%;background:linear-gradient(90deg,#4fb6ff,#22e0d0);animation:m 1.1s linear infinite}
+    @keyframes m{0%{margin-left:-30%}100%{margin-left:100%}}
+
+    /* ===== 小屏适配 ===== */
+    @media (max-width:760px){
+        body{padding:10px 10px 30px}
+        .wrap{gap:10px}
+        .card{padding:14px 12px}
+        .sum{grid-template-columns:repeat(2,1fr) !important}
+        .stats{grid-template-columns:repeat(2,1fr) !important}
+    }
+</style>
+</head>
+<body>
+<div class="wrap">
+    {% include "nav.html" %}
+    <div class="head">
+        <div>
+            <h1>批量上传照片 / 模型 / 报告</h1>
+            <p>工位 {{ user.station }} · 文件名以零件编号开头，例：1003_front.jpg / 1003_model.glb</p>
+        </div>
+        <a href="/">返回看板</a>
+    </div>
+    <div class="card">
+        <div class="drop" id="drop">
+            <div class="t">＋ 把一批文件拖到这里</div>
+            <div class="s">
+                照片按“编号_面别.扩展名”命名，支持 JPEG 和 PNG，每张不超过 8 MiB，且不超过 2400 万像素<br>
+                面别可以用 front / back / left / right / top / bottom，也可以用 正面 / 背面 / 左面 / 右面 / 顶面 / 底面<br>
+                自包含的 GLB 或 glTF 2.0 模型用 编号_model.glb 或 编号_model.gltf，报告用 编号_report.pdf<br>
+                模型和报告每个不超过 32 MiB。每批最多 24 个文件，整个请求不超过 64 MiB。
+            </div>
+            <input type="file" id="input" multiple accept="image/*,.glb,.gltf,.pdf" hidden>
+        </div>
+        <div class="bar" id="bar"><i></i></div>
+        <div class="res" id="res"></div>
+    </div>
+</div>
+<script>
+const drop = document.getElementById("drop");
+const input = document.getElementById("input");
+const res = document.getElementById("res");
+const bar = document.getElementById("bar");
+drop.onclick = () => input.click();
+drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
+drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("over"); upload(e.dataTransfer.files); });
+input.onchange = () => { upload(input.files); input.value = ""; };
+
+function esc(value){
+    const node=document.createElement("span");
+    node.textContent=String(value??"");
+    return node.innerHTML;
+}
+function upload(files){
+    if(!files || !files.length) return;
+    const fd = new FormData();
+    for(const f of files) fd.append("file", f);
+    bar.classList.add("on");
+    res.innerHTML = "上传中…（" + files.length + " 个文件）";
+    fetch("/api/upload", { method: "POST", body: fd, credentials: "same-origin" })
+      .then(r => r.json())
+      .then(j => {
+          bar.classList.remove("on");
+          if(!j.ok){ res.innerHTML = '<div class="err">失败：' + esc((j.error || "")) + '</div>'; return; }
+          res.innerHTML = (j.results || []).map(x => x.ok
+              ? '<div class="ok">✓ ' + esc(x.file) + ' → 零件 ' + esc((x.pid || "")) + ' / ' + esc((x.side || "")) + '</div>'
+              : '<div class="err">✗ ' + esc(x.file) + '：' + esc(x.error) + '</div>').join("");
+      })
+      .catch(e => { bar.classList.remove("on"); res.innerHTML = '<div class="err">出错：' + esc(e) + '</div>'; });
+}
+</script>
+</body>
+</html>
