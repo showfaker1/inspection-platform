@@ -1,0 +1,21 @@
+# 连到总电脑时，复制为本机 camera.ini，改地址和 camera_id，再用 start_camera.cmd。
+# 与总电脑同机时用 start_hik.cmd，自动对齐地址、工位和设备令牌。
+[camera]
+server = http://127.0.0.1:8090
+station = ST-03
+camera_id = MV-CS200-10UM
+side = top
+source = hikrobot
+# 每 0.5 秒最多发一张新图，慢相机按实际出图速度上传，不重复发送。
+interval = 0.5
+# 0 只看实时画面。改为 60 表示首张及此后每分钟归档一张待判定照片。
+archive_seconds = 0
+
+[hikrobot]
+model = MV-CS200-10UM
+# 同一台电脑连接多台同型号相机时必须按序列号区分。
+serial =
+# 留空保留设备的曝光设置。关闭采集后恢复此前的曝光。
+exposure_ms = 14
+# 选择开发包与运行库公共根目录，留空时自动发现。
+sdk_dir =

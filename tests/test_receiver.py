@@ -6,6 +6,7 @@ import json
 import os
 import secrets
 import tempfile
+import time
 import requests
 from PIL import Image
 from acceptance import start, stop, unused_port
@@ -14,6 +15,7 @@ from run import receiver_ip
 
 
 HISTORY = "/api/v1/cameras/history"
+LIVE = "/api/v1/cameras/live"
 COLORS = [(50, 140, 120), (100, 140, 120), (226, 80, 60), (61, 98, 180),
           (42, 194, 92), (152, 81, 160), (195, 162, 45), (61, 183, 199)]
 
@@ -27,6 +29,12 @@ def picture(color):
 
 def check_views(browser, web, data, names):
     """验证浏览器分组、图片内容、在线状态，以及禁止把虚拟相机拼图当成零件照片存档。"""
+    live = browser.get(web + LIVE, timeout=5).json()
+    assert set(live) == {"station", "cameras", "camera_count", "online_count"}
+    # 两次读取之间秒数可能变化，其他元数据和预览版本必须与看板一致。
+    for key in ("station", "camera_count", "online_count"):
+        assert live[key] == data[key]
+    assert [dict(c, age_s=0) for c in live["cameras"]] == [dict(c, age_s=0) for c in data["cameras"]]
     physical = [c for c in data["cameras"] if not c.get("virtual")]
     groups = [c for c in data["cameras"] if c.get("virtual")]
     assert data["camera_count"] == data["online_count"] == len(names)
@@ -93,13 +101,20 @@ def check_history(browser, web, api, receiver, token, other, names, stale):
     ):
         assert browser.get(url, params=bad, timeout=5).status_code == 422, bad
     assert browser.get(url, params={"station": "ST-04"}, timeout=5).status_code == 403
+    assert browser.get(web + LIVE, params={"station": "ST-04"}, timeout=5).status_code == 403
     with requests.Session() as device:
         device.trust_env = False
+        assert device.get(api + LIVE, timeout=5).status_code == 401
         assert device.get(api + HISTORY, timeout=5).status_code == 401
         device.headers["Authorization"] = "Bearer " + token
         result = device.get(api + "/api/data", params={"station": "ST-03"}, timeout=5).json()
         assert [c["camera_id"] for c in result["cameras"]] == names
         assert not any(c.get("virtual") for c in result["cameras"])
+        live = device.get(api + LIVE, timeout=5).json()
+        assert [c["camera_id"] for c in live["cameras"]] == names
+        assert live["camera_count"] == live["online_count"] == len(names)
+        assert device.get(api + LIVE, params={"station": "ST-04"}, timeout=5).status_code == 403
+        assert device.get(receiver + LIVE, timeout=5).status_code == 404
         assert device.get(api + HISTORY, timeout=5).json() == history
         assert device.get(api + HISTORY, params={"station": "ST-04"}, timeout=5).status_code == 403
         # 上传网关不开放查询接口，设备即使提供正确令牌也无权从该端口读到历史。
@@ -110,6 +125,197 @@ def check_history(browser, web, api, receiver, token, other, names, stale):
         assert second["station"] == "ST-04" and len(second["items"]) == 1
         row = second["items"][0]
         assert (row["station"], row["camera_id"], row["frames"], row["archives"]) == ("ST-04", "PC-01", 1, 0)
+
+
+def check_grayscale(browser, web, receiver, token):
+    """验证灰度 JPEG 完整解码、方向纠正、混合彩色总览、原图归档和截断拒收。"""
+    buf = BytesIO()
+    orientation = Image.Exif()
+    orientation[274] = 6
+    Image.new("L", (1200, 800), 128).save(buf, "JPEG", exif=orientation)
+    raw = buf.getvalue()
+    camera = "MV-CS200-10UM"
+    with InspectClient(receiver, token, "ST-03") as client:
+        assert client.frame(camera, raw, pid="GRAY", side="front")["archived"]
+    live = browser.get(web + LIVE, timeout=5).json()
+    physical = next(c for c in live["cameras"] if c["camera_id"] == camera)
+    with Image.open(BytesIO(browser.get(web + physical["url"], timeout=5).content)) as preview:
+        preview.load()
+        assert preview.mode == "L" and preview.size == (400, 600)
+    group = live["cameras"][0]
+    assert group["members"][0] == camera
+    with Image.open(BytesIO(browser.get(web + group["url"], timeout=5).content)) as view:
+        assert all(abs(v - 128) < 5 for v in view.getpixel((240, 140)))
+    part = browser.get(web + "/api/v1/parts/GRAY", timeout=5).json()
+    assert browser.get(web + part["pic_front"], timeout=5).content == raw
+    status = browser.post(receiver + "/api/v1/frames", headers={"Authorization": "Bearer " + token},
+                          data={"station": "ST-03", "camera_id": camera},
+                          files={"image": ("broken.jpg", raw[:len(raw) // 2], "image/jpeg")}, timeout=5)
+    assert status.status_code == 422
+    after = browser.get(web + LIVE, timeout=5).json()
+    assert next(c["url"] for c in after["cameras"] if c["camera_id"] == camera) == physical["url"]
+
+
+def check_snapshot(browser, web, receiver, token):
+    """从看板按视角抓拍。模拟浏览器 FormData、旧版表单和两个并发提交。"""
+    url = web + "/camera/snapshot"
+    part = web + "/api/v1/parts/SNAP"
+    camera = "USB-SNAP"
+    form = dict(station="ST-03", pid="SNAP", side="front", camera_id=camera, expected_asset="")
+
+    def snap(**changes):
+        """浏览器上传空字段时仍保留 multipart 名称。"""
+        fields = dict(form, **changes)
+        return browser.post(url, files={k: (None, str(v)) for k, v in fields.items()}, timeout=8)
+
+    with InspectClient(receiver, token, "ST-03") as client:
+        client.frame(camera, picture((140, 55, 50)))
+        with requests.Session() as anonymous:
+            anonymous.trust_env = False
+            assert anonymous.post(url, data=form, timeout=5).status_code == 401
+        assert snap(station="ST-04").status_code == 403
+        assert snap(camera_id="多路总览").status_code == 409
+        assert snap(previous_received="NaN").status_code == 422
+        assert snap(expected_asset="/api/assets/1?v=nonexistent").status_code == 409
+        assert browser.get(part, timeout=5).status_code == 404
+        first = snap().json()
+        assert first["ok"] and first["camera_id"] == camera
+        old = browser.get(part, timeout=5).json()["pic_front"]
+        assert first["asset_url"] == old and "?v=" in old
+        assert snap().status_code == 409
+        assert browser.post(url, data=form, timeout=5).status_code == 409
+        assert snap(side="back", previous_received=first["received"]).status_code == 409
+        assert browser.get(part, timeout=5).json()["pics"] == 1
+        client.frame(camera, picture((12, 105, 180)))
+        updated = snap(expected_asset=old, previous_received=first["received"]).json()
+        assert updated["ok"] and updated["received"] > first["received"]
+        current = updated["asset_url"]
+        assert current != old and current.split("?")[0] == old.split("?")[0]
+        assert snap(expected_asset=old).status_code == 409
+        assert snap(expected_asset=current.split("?")[0]).status_code == 409
+        assert browser.get(part, timeout=5).json()["pic_front"] == current
+
+        def race(fields):
+            """分别用两个登录会话副本发起竞争，只有一个提交可以命中该版本。"""
+            with requests.Session() as session:
+                session.trust_env = False
+                session.cookies.update(browser.cookies)
+                return session.post(url, data=fields, timeout=8).status_code
+
+        client.frame(camera, picture((203, 201, 90)))
+        with ThreadPoolExecutor(2) as pool:
+            for fields in (dict(form, side="right"), dict(form, expected_asset=current)):
+                statuses = sorted(pool.map(race, [fields, fields]))
+                assert statuses == [200, 409], (fields["side"], "HTTP", statuses)
+        # 旧客户端没有 expected_asset，仍按原规则保存本工位的实体相机预览。
+        legacy = dict(pid="SNAP", side="front", camera_id=camera)
+        assert browser.post(url, data=legacy, timeout=5).json()["ok"]
+        assert browser.get(part, timeout=5).json()["pics"] == 2
+
+
+def check_full_capture(browser, web, receiver, token, other):
+    """以浏览器和两台采集机的身份请求原图，六次翻面只建立一个待判定零件。"""
+    camera, station, pid = "MV-CS200-10UM", "ST-03", "FULL-SIX"
+    faces = ("front", "back", "left", "right", "top", "bottom")
+    snapshot = web + "/camera/snapshot"
+    form = dict(station=station, camera_id=camera, pid=pid, expected_asset="", full_resolution="true")
+    part_url = web + "/api/v1/parts/" + pid
+
+    def jpeg(size, gray):
+        # 预览和原图采用不同灰度和尺寸，避免把放大后的预览误认为真正的采集原图。
+        buf = BytesIO()
+        with Image.new("L", size, gray) as image:
+            image.save(buf, "JPEG", quality=90)
+        return buf.getvalue()
+
+    def request_capture(fields):
+        # 浏览器在独立线程中等待回执，不与模拟相机共用 Session 或设备令牌。
+        with requests.Session() as waiter:
+            waiter.trust_env = False
+            waiter.cookies.update(browser.cookies)
+            files = {key: (None, str(value)) for key, value in fields.items()}
+            return waiter.post(snapshot, files=files, timeout=16)
+
+    def rejected(ticket, body, *, name=camera, site=station, key=token, status=409):
+        response = browser.post(
+            receiver + "/api/v1/frames", data=dict(station=site, camera_id=name, capture_id=ticket),
+            headers={"Authorization": "Bearer " + key}, files={"image": ("shot.jpg", body, "image/jpeg")},
+            timeout=6,
+        )
+        assert response.status_code == status, (name, site, response.status_code)
+
+    def live_camera():
+        rows = browser.get(web + LIVE, timeout=6).json()["cameras"]
+        return next(row for row in rows if row["camera_id"] == camera)
+
+    def archive_count():
+        rows = browser.get(web + HISTORY, params={"camera_id": camera}, timeout=6).json()["items"]
+        return sum(row["archives"] for row in rows)
+
+    baseline = archive_count()
+    preview = jpeg((900, 600), 25)
+    with InspectClient(receiver, token, station) as client, InspectClient(receiver, other, "ST-04") as foreign:
+        # 旧版进程不声明原图能力。看板要求原图时应明确报错，不能悄悄保存小图。
+        client.frame(camera, preview)
+        assert not live_camera().get("full_capture")
+        assert request_capture(dict(form, side="front")).status_code == 409
+        assert browser.get(part_url, timeout=5).status_code == 404
+        assert "capture_id" not in client.frame(camera, preview, can_capture=True)
+        assert live_camera()["full_capture"] is True
+        assert request_capture(dict(form, side="front", station="ST-04")).status_code == 403
+        original_by_face, previous = {}, None
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            for i, face in enumerate(faces):
+                original = jpeg((5472, 3648), 60 + i * 28)
+                fields = dict(form, side=face)
+                if previous is not None:
+                    fields["previous_received"] = previous
+                    assert "capture_id" not in client.frame(camera, preview, can_capture=True)
+                waiting = pool.submit(request_capture, fields)
+                deadline = time.monotonic() + 7
+                # 无专用拉取端口。只有该工位、该相机的新预览回执能够携带本次任务。
+                while time.monotonic() < deadline:
+                    if waiting.done():
+                        raise AssertionError((face, "原图未上传就结束抓拍", waiting.result().status_code))
+                    response = client.frame(camera, preview, can_capture=True)
+                    ticket = response.get("capture_id")
+                    if ticket:
+                        break
+                    time.sleep(0.06)
+                else:
+                    raise AssertionError((face, "未收到原图请求"))
+                assert "capture_id" not in client.frame(camera, preview, can_capture=True)
+                if not i:
+                    assert "capture_id" not in foreign.frame(camera, preview, can_capture=True)
+                    rejected(ticket, original, name="PC-02")
+                    rejected(ticket, original, site="ST-04", key=other)
+                    rejected(ticket, original, key=other, status=403)
+                    assert not waiting.done()
+                # 设备不传零件号或视角，由总机先前创建的任务决定照片归属。
+                ack = client.frame(camera, original, capture_id=ticket)
+                response = waiting.result(timeout=12)
+                assert response.status_code == 200, (face, response.status_code)
+                result = response.json()
+                for receipt in (result, ack):
+                    assert receipt["ok"] and receipt["archived"] and receipt["full_resolution"]
+                    assert (receipt["pid"], receipt["side"], receipt["camera_id"]) == (pid, face, camera)
+                    assert (receipt["width"], receipt["height"]) == (5472, 3648)
+                    assert receipt["asset_url"] == result["asset_url"]
+                assert previous is None or result["received"] > previous
+                previous = result["received"]
+                original_by_face[face] = original
+                rejected(ticket, preview)  # 旧任务的重放不得覆盖已存原图。
+                current = browser.get(part_url, timeout=6).json()
+                assert current["state"] is None and current["pics"] == i + 1
+                assert current["pic_" + face] == result["asset_url"]
+
+        # 校验每一面归档的原始字节和视角，防止串图、重压缩或重放替换原图。
+        for face, original in original_by_face.items():
+            saved = browser.get(web + current["pic_" + face], timeout=6)
+            assert saved.status_code == 200 and saved.content == original, face
+        assert "capture_id" not in client.frame(camera, preview, can_capture=True)
+        assert request_capture(dict(form, side="front")).status_code == 409
+        assert archive_count() - baseline == len(faces)
 
 
 def main():
@@ -161,6 +367,9 @@ def main():
             assert browser.post(
                 web_url + "/api/auth/login", json={"username": "admin", "password": password}, timeout=10
             ).ok
+            assert browser.get(web_url + LIVE, timeout=5).json() == {
+                "station": "ST-03", "cameras": [], "camera_count": 0, "online_count": 0
+            }
             # 使用同一个浏览器会话验证上传端口确实没有管理员、查询或导出入口。
             for path in ("/", "/api/data", "/docs", "/backups", "/api/v1/parts", "/static/login.js"):
                 assert browser.get(receiver_url + path, timeout=5).status_code == 404
@@ -216,6 +425,12 @@ def main():
             print("PASS  浏览器两路与八路分组总览、逐格图片、相机在线状态、禁止拼图归档")
             check_history(browser, web_url, api_url, receiver_url, token, other, names, stale)
             print("PASS  实体相机列表、分钟计数、迟到帧、时间区间、分页、参数校验与工位隔离")
+            check_grayscale(browser, web_url, receiver_url, token)
+            print("PASS  轻量实时查询、灰度预览、混合总览、原图归档和截断拒收")
+            check_snapshot(browser, web_url, receiver_url, token)
+            print("PASS  抓拍工位授权、帧更新、空位保护、确认替换及并发冲突")
+            check_full_capture(browser, web_url, receiver_url, token, other)
+            print("PASS  单机逐面抓拍，六张 5472×3648 灰度原图、逐字节核验、串机及跨工位隔离、重放拒绝")
         finally:
             for proc in reversed(procs):
                 stop(proc)

@@ -1,0 +1,83 @@
+/* 看板保留原六格尺寸，已有照片时让出整个图片区域给放大和标注。 */
+.capture-heading { gap:6px; flex-wrap:wrap }
+.capture-heading .partnav { min-width:0; max-width:100% }
+.capture-heading .partnav input, .capture-heading .partnav select { min-width:0 }
+.capture-heading .partnav button { flex:none }
+.capture-heading #sixId { flex:1 1 0; text-align:center }
+.cap-action, #cap-panel button, #cap-panel a {
+    font:inherit; color:#bce6ff; cursor:pointer; text-decoration:none;
+    border:1px solid #315675; border-radius:7px; background:#152f4b;
+    padding:7px 12px; white-space:nowrap;
+}
+.cap-action { font-size:12px; padding:3px 9px; flex:none }
+#cap-open { color:#8ff4e1; border-color:#277572; background:#123941 }
+#cap-edit { font-size:11px; margin-left:auto }
+#cap-edit ~ .panel-hint { display:none }
+.face .cap-empty {
+    display:grid; place-items:center; position:absolute; top:45%; left:50%; transform:translate(-50%,-50%);
+    width:30px; height:30px; color:#82bade; font-size:20px; line-height:1;
+    border:1px dashed #446c8e; background:#13293e; border-radius:8px; cursor:pointer;
+}
+.face img[src] + .cap-empty, #cap-panel [hidden], .cap-action[hidden] { display:none }
+.cap-action:hover, #cap-open:hover, .face .cap-empty:hover, #cap-panel button:enabled:hover, #cap-panel a:hover {
+    border-color:#55c6e9; color:#fff; background:#204664;
+}
+@media (max-height:800px) and (min-width:981px), (max-width:980px) {
+    .face .cap-empty { top:5px; right:5px; left:auto; width:23px; height:23px; transform:none; font-size:16px }
+}
+@media (min-width:981px) and (max-width:1150px), (min-width:721px) and (max-width:980px), (max-width:490px) {
+    .capture-heading .partnav { width:100%; flex-wrap:nowrap }
+    .capture-heading .partnav #partPick { flex:1; max-width:none }
+    .capture-heading #sixId { text-align:right }
+}
+/* 原生 dialog 自动管理键盘焦点和背景交互，矮屏时只滚动弹窗。 */
+#cap-panel {
+    width:min(640px,calc(100vw - 24px)); margin:auto; max-height:calc(100dvh - 24px);
+    padding:18px; border-radius:15px; color:#e6efff; border:1px solid #325777;
+    background:linear-gradient(157deg,#162b47,#091425 75%); font-size:13px;
+    box-shadow:0 20px 70px #0009; color-scheme:dark; overscroll-behavior:contain;
+}
+#cap-panel::backdrop { background:rgba(2,7,16,.76) }
+#cap-panel header, #cap-panel footer, #cap-panel .cap-id {
+    display:flex; align-items:center; gap:8px;
+}
+#cap-panel #cap-title { outline:none }
+#cap-progress { margin-right:auto; color:#8fe8cc; font-variant-numeric:tabular-nums }
+#cap-panel kbd { padding:2px 6px; background:#183952; color:#aff5ff; border:1px solid #3b6984; border-radius:4px }
+#cap-panel header, #cap-panel footer { justify-content:space-between; flex-wrap:wrap }
+#cap-panel h2 { font-size:16px; letter-spacing:1px; color:#d6edff }
+#cap-panel #cap-close { padding:0; line-height:27px; width:30px; font-size:20px }
+#cap-panel .cap-fields { display:grid; grid-template-columns:1.4fr 1fr; gap:12px; margin:12px 0; color:#abc6e7 }
+#cap-panel .cap-fields label { min-width:0; display:grid; gap:5px }
+#cap-panel .cap-id { min-width:0 }
+#cap-panel #cap-pid, #cap-panel select {
+    display:block; width:100%; min-width:0; height:34px; background:#09172a;
+    border:1px solid #305276; color:#e5f3ff; font:inherit; border-radius:7px; padding:0 8px;
+}
+#cap-panel .cap-screen {
+    position:relative; display:grid; place-items:center; height:clamp(140px,39vh,370px);
+    border-radius:9px; overflow:hidden; background:#040b14; border:1px solid #263d58;
+}
+#cap-preview { position:absolute; inset:0; width:100%; height:100%; object-fit:contain }
+#cap-state { position:relative; background:#041021d9; color:#a6c8ea; padding:5px 8px; border-radius:5px }
+#cap-preview:not([hidden]) + #cap-state { position:absolute; bottom:8px; left:9px; color:#9ff3d3; font-size:12px }
+#cap-sides { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:6px; margin:12px 0 }
+#cap-sides button { padding:6px 2px; display:grid; place-items:center; gap:3px; min-height:46px }
+#cap-sides img { height:clamp(24px,5vh,46px); max-width:100%; object-fit:contain; border-radius:3px }
+#cap-sides button[aria-pressed="true"] { background:#12484c; color:#9ffce4; border-color:#22e0d0 }
+#cap-panel .cap-help { color:#a3bfdf; line-height:1.7 }
+#cap-message { min-height:20px; color:#8fe8cc; margin:9px 0; overflow-wrap:anywhere }
+#cap-message.failed { color:#ff9fa9 }
+#cap-panel footer { border-top:1px solid #27415f; padding-top:12px }
+#cap-panel #cap-save { margin-left:auto; padding:9px 22px; border-color:#50e5db; background:#43dacc; color:#041a24; font-weight:bold }
+#cap-panel #cap-save:enabled:hover { background:#8af4e9 }
+#cap-panel button:disabled { opacity:.45; cursor:not-allowed }
+#cap-panel :focus-visible, .cap-action:focus-visible, .cap-empty:focus-visible { outline:2px solid #58c9ff; outline-offset:2px }
+@media (max-width:520px) {
+    #cap-panel { padding:12px }
+    #cap-panel .cap-fields { grid-template-columns:minmax(0,1fr); gap:8px }
+    #cap-sides { grid-template-columns:repeat(3,minmax(0,1fr)) }
+    #cap-panel .cap-screen { height:clamp(140px,30vh,270px) }
+    #cap-panel footer { flex-direction:column-reverse; align-items:stretch; text-align:center }
+    #cap-panel #cap-save { margin-left:0 }
+}

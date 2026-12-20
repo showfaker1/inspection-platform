@@ -26,8 +26,15 @@ class Local:
     def path(self, key):
         """解析最终路径并检查目录边界。工位访问权限由调用方另行校验。"""
         # resolve 会展开上级目录和已有的符号链接，随后按路径组成部分检查归属。
-        p = (self.root / key).resolve()
-        if not p.is_relative_to(self.root.resolve()):
+        root = self.root.resolve()
+        candidate = self.root / key
+        p = candidate.resolve()
+        if os.name == "nt" and not p.is_relative_to(root):
+            # 两次抓拍同时首次创建同一分片目录时，Windows 的路径查询可能先报目录缺失，
+            # 再变成文件缺失。此时 Python 可能只给目标保留扩展路径前缀。重新解析原始
+            # 路径，仍然完整检查目录归属，不能裁掉前缀或直接使用未经解析的文件名。
+            p = candidate.resolve()
+        if not p.is_relative_to(root):
             raise ValueError("invalid object path")
         return p
 
@@ -46,7 +53,13 @@ class Local:
                 f.flush()
                 os.fsync(f.fileno())
             # 临时文件与目标位于同一目录。替换成功前，已有读者仍可读取原文件。
-            os.replace(tmp, p)
+            try:
+                os.replace(tmp, p)
+            except PermissionError:
+                # Windows 下并发抓拍同一帧，另一请求可能刚发布了相同的对象并仍占用目标。
+                # 只接受逐字节相同的结果，写权限错误或已有损坏内容仍须报告失败。
+                if not p.is_file() or p.read_bytes() != body:
+                    raise
         finally:
             # 发布成功后临时路径已消失，写入中途失败时清理残留。
             tmp.unlink(missing_ok=True)

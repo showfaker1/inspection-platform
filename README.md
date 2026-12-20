@@ -2,7 +2,32 @@
 
 多台电脑各接一台相机，自动上传到同一台接收电脑。操作员在原版看板里查看实时画面、历史照片、传感器读数和零件检测结果。
 
-[下载完整交付包](https://github.com/showfaker1/inspection-platform/raw/861f25beab25f7ad0fa928592b846e784f6db9b4/inspection-platform-windows-x64.zip) · [下载相机采集端](https://github.com/showfaker1/inspection-platform/raw/861f25beab25f7ad0fa928592b846e784f6db9b4/inspection-camera-windows-x64.zip) · [部署指南](docs/数据库与阿里云OSS配置.md) · [接口索引](docs/接口索引.md)
+## 海康实机版 v2.1.0
+
+**一台相机拍六面**　选择同一零件编号，点「采集」，将高亮的一面对准相机。等手离开画面、零件放稳后按一下空格或点「拍摄并上传」。等确认已保存后再翻到下一面。每次保存后自动跳到未拍的面，可自行切换顺序，已拍的面显示缩略图。全部拍完仍为待判定，不用现在选合格或不合格。下一件请点「新编号」。
+
+看到「原尺寸拍摄」时，按键后采集电脑会再取一张新图上传。看到「保存预览图」时，当前采集端只支持从已有缩略图抓拍。请确认正在使用这一版海康采集端再做精细检测。
+
+本机已配好 USB3 Vision 驱动和 MVS SDK 时，双击 `start_hik.cmd` 启动海康采集、上传入口、API 和原版看板。用 `stop_hik.cmd` 停止这组服务。独立调焦预览与平台不能同时独占同一台相机。请先关闭独立预览。
+
+总电脑也接一台相机、还要收其他电脑的图时使用 `start_hik.cmd --receiver`。总电脑只负责接收时，双击 `start_receiver.cmd`。远端海康采集电脑按 [实机配置](client/README.md) 设置接收地址、工位、相机编号和设备令牌。系统不会自动更改防火墙。
+
+监控框内的「多视图」可查看同工位所有相机，也可对一路画面同时显示原图、局部放大、边缘和灰度分布。点完整画面选择放大位置。六面图里的「采集」和空位上的加号可将当前相机的预览保存到指定零件的指定面。每换一个面都要翻转实物或切换相机。零件报告可做人工判定、上传自包含 GLB 模型或查看 PDF。
+
+### 六面照片怎样生成模型
+
+当前算法适合一端有圆孔、另一端有插口的扁长 U 盘。MV-CS200-10UM 输出二维灰度图，模型只表达相对比例。其他形状请上传自包含 GLB。系统会保留手动上传的模型。
+
+1. 固定相机和焦距，使用柔光和有反差的哑光背景。顶、底面拍完整轮廓和圆孔，正、背面拍两条长侧边，左面拍圆弧端，右面拍插口。拍完一面再翻转，六张图都用同一个编号。
+2. 打开看板并选中零件。六面集齐后，后台提取顶底面的外形与通孔，估算正背面的厚度和右端开口比例，生成带四面实拍纹理的 GLB。左端仅检查局部高光，圆弧按顶底轮廓近似。插口深度和倒角仅供示意。无法可靠拟合时，看板提示重拍或上传已有模型。
+3. 双击「3D 模型视图」放大，拖动旋转、滚轮缩放，也可切换六个方向。反光明显时点「只看形状」，再点「显示实拍纹理」恢复。「下载 GLB」始终保留贴图，文件中包含六张原图的 SHA-256 和拟合依据。对外分享前注意表面标识等信息。
+4. 重拍任意一面后，返回该件看板即按新版本重建，生成过程中不显示过期自动模型。后台提交前再次检查六张照片的版本，避免覆盖刚重拍的照片或新上传的模型。
+
+照片不会自动产生合格判定。合格率按合格件数除以已判定件数计算，暂无结论时显示待判件数。
+
+下方两个 Windows 包对应 v2.1.0。现场数据库、照片、实拍模型、令牌和海康 SDK 均不随源码分发。海康采集电脑需要按 [设备接入说明](client/README.md) 另装驱动与 SDK。
+
+[下载完整交付包](https://github.com/showfaker1/inspection-platform/raw/refs/heads/codex/downloads-v2.1.0/inspection-platform-windows-x64.zip) · [下载相机采集端](https://github.com/showfaker1/inspection-platform/raw/refs/heads/codex/downloads-v2.1.0/inspection-camera-windows-x64.zip) · [部署指南](docs/数据库与阿里云OSS配置.md) · [接口索引](docs/接口索引.md)
 
 ## 一、现在的系统架构
 
@@ -17,10 +42,10 @@
                           └── 原版前端实时看板
 ```
 
-- **自动采集**　每台采集电脑启动后持续上传，无需人工填表。默认约每秒更新一次预览，首帧立即归档，之后约每分钟保存一张原图。
+- **自动采集**　每台采集电脑启动后持续上传，无需人工填表。通用采集配置约每秒更新一次预览，首帧及之后每分钟归档一张。海康逐面配置默认每 0.5 秒更新一次预览，按下拍摄键才归档原图。
 - **实时展示**　接收端可切换多路总览和单路画面，也能查历史记录。看板通过 SSE 接收变更通知，并用周期轮询补充同步。
 - **本地数据库**　默认使用 SQLite，也支持 PostgreSQL。共 10 张业务表，其中 `iv_camera_minutes` 按工位、相机和分钟统计接收帧数、预览更新次数、归档次数和图片字节数。
-- **后端接口**　Python FastAPI 提供 48 组 HTTP 方法与路径，涵盖账号登录、Session、设备上传、实时推送、历史查询和报告导出。
+- **后端接口**　Python FastAPI 提供 49 组 HTTP 方法与路径。相机预览通知通过 SSE 送达后，前端只查 `GET /api/v1/cameras/live`，按版本加载需要的图。检测结果、归档或传感器变化才触发全量刷新，并保留定时同步。
 - **可选云存储**　局域网部署无需购买云服务器。配置阿里云 OSS 后可以保存归档文件，也可按工位导出并上传业务数据 JSON。数据库仍由接收端管理。
 
 ## 二、实际运行效果
@@ -42,15 +67,15 @@
 
 | 文件 | 用途 |
 |---|---|
-| [完整交付包 ZIP](https://github.com/showfaker1/inspection-platform/raw/861f25beab25f7ad0fa928592b846e784f6db9b4/inspection-platform-windows-x64.zip) | 接收端使用。含前后端源码、数据库建表逻辑、采集程序、离线依赖、说明和原版前端参考文件 |
-| [相机采集端 ZIP](https://github.com/showfaker1/inspection-platform/raw/861f25beab25f7ad0fa928592b846e784f6db9b4/inspection-camera-windows-x64.zip) | 分发给每台连接相机的电脑。设备令牌单独配置 |
+| [完整交付包 ZIP](https://github.com/showfaker1/inspection-platform/raw/refs/heads/codex/downloads-v2.1.0/inspection-platform-windows-x64.zip) | 接收端使用。含前后端源码、数据库建表逻辑、采集程序、离线依赖、说明和原版前端参考文件 |
+| [相机采集端 ZIP](https://github.com/showfaker1/inspection-platform/raw/refs/heads/codex/downloads-v2.1.0/inspection-camera-windows-x64.zip) | 分发给每台连接相机的电脑。设备令牌单独配置 |
 | [数据库与阿里云 OSS 配置](docs/数据库与阿里云OSS配置.md) | 数据库选择、局域网部署、OSS 配置、试用额度和费用估算 |
 | [架构与源码导读 HTML](https://github.com/showfaker1/inspection-platform/raw/refs/heads/main/docs/架构与源码导读.html) | 下载后用浏览器打开，可离线搜索接口、函数、表名和源码。完整包中也有该文件 |
 | [逐文件说明](docs/逐文件说明.md) | 了解项目目录、每个文件的职责与维护入口 |
 | [架构与调用流程](docs/架构与调用流程.md) | 追踪请求从控制器、服务层到仓储和数据库的过程 |
 | [接口说明](docs/后端与设备接口.md) · [接口索引](docs/接口索引.md) | 设备上报格式、查询参数、权限和控制器位置 |
 
-[下载 SHA-256 校验清单](https://github.com/showfaker1/inspection-platform/raw/861f25beab25f7ad0fa928592b846e784f6db9b4/SHA256SUMS.txt) · [查看全部发布文件](https://github.com/showfaker1/inspection-platform/tree/downloads-v2.0.0)
+[下载 SHA-256 校验清单](https://github.com/showfaker1/inspection-platform/raw/refs/heads/codex/downloads-v2.1.0/SHA256SUMS.txt) · [查看全部发布文件](https://github.com/showfaker1/inspection-platform/tree/codex/downloads-v2.1.0)
 
 两个 ZIP 都包含 `SHA256SUMS.txt`。请使用原始发布包进行分发，避免将运行过的目录、实际数据库、设备令牌或云密钥发给其他人。
 
@@ -62,6 +87,8 @@
 |---|---|
 | 暂时没有相机，在一台电脑模拟三台电脑上传 | `start_multicam_demo.cmd` |
 | 正式接收端电脑 | `start_receiver.cmd` |
+| 同机接海康相机并打开正式看板 | `start_hik.cmd` |
+| 总电脑接海康相机并接收局域网上传 | `start_hik.cmd --receiver` |
 | 各台相机采集电脑 | `client/start_camera.cmd` |
 | 单机正式系统 | `start.cmd` |
 | 体验六面照片、3D 模型和传感器数据 | `start_simulation.cmd` |

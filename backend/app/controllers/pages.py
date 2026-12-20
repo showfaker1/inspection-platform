@@ -233,6 +233,7 @@ def agent(request: Request):
             ("POST", "/api/v1/models", "归档零件 GLB 模型"),
             ("GET", "/api/v1/events", "订阅工位事件"),
             ("GET", "/api/v1/telemetry", "查询历史读数"),
+            ("GET", "/api/v1/cameras/live", "查询相机在线状态和最新预览地址"),
             ("GET", "/api/v1/cameras/history", "查询每台相机的分钟上传与归档统计"),
         ],
     )

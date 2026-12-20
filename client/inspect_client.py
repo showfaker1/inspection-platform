@@ -130,7 +130,8 @@ class InspectClient:
             raise RuntimeError(f"{path} 返回结果未确认成功")
         return body
 
-    def frame(self, camera_id, image, *, pid=None, side=None, name=None, captured_at=None):
+    def frame(self, camera_id, image, *, pid=None, side=None, name=None, captured_at=None,
+              can_capture=False, capture_id=None):
         """image 是 JPEG 或 PNG 字节。省略 pid 和 side 时仅刷新预览。
 
         camera_id 区分同工位的不同相机。给出 pid 和 side 时，后端还会将原图归入
@@ -138,6 +139,14 @@ class InspectClient:
         返回值中的 preview_updated 表示预览是否更新，archived 表示是否更新了归档。
         """
         fields = {"station": self.station, "camera_id": checked_id(camera_id)}
+        # 采集端通过预览回执接收一次性抓拍请求，无需开放反向连接端口。
+        # 补交原图只传票据，由接收端校验相机、工位和待拍视角。
+        if capture_id is not None:
+            if not capture_id or pid is not None or side is not None:
+                raise ValueError("按需抓拍由接收端确定零件和视角")
+            fields["capture_id"] = capture_id
+        elif can_capture:
+            fields["can_capture"] = "true"
         if len(image) > 8 * 1024 * 1024:
             raise ValueError("单张图片上限为 8 MiB，请降低分辨率或调整 JPEG 压缩质量")
         if (pid is None) != (side is None):

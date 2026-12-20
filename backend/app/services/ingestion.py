@@ -14,9 +14,10 @@ from ..infrastructure.database import engine, upsert
 from ..infrastructure.objects import save, store
 from ..models.tables import cameras
 from ..models.contracts import ID, SIDES
+from . import capture
 
 
-def image_info(body):
+def image_info(body, *, full=False):
     """解码 JPEG 或 PNG，返回原始图片类型和已纠正方向的 JPEG 预览字节。"""
     # 压缩文件大小和解码后的像素数分别限制。小文件解压后也可能占用大量内存。
     if not body or len(body) > 8 * 1024**2:
@@ -26,28 +27,48 @@ def image_info(body):
             if img.width * img.height > 24000000 or img.width < 2 or img.height < 2:
                 raise ValueError()
             mime = Image.MIME[img.format]
+            if full and (img.format != "JPEG" or (img.width <= 960 and img.height <= 600)):
+                raise HTTPException(422, "抓拍需要超出预览尺寸的原始 JPEG，请检查相机分辨率")
+            size = img.size
             # Image.open 先读文件头，load 才真正解码像素。此处可提前发现部分截断数据。
             img.load()
-            thumb = ImageOps.exif_transpose(img)
+            # 常见工业相机不带旋转信息。原地纠正方向，避免复制一整张 2000 万像素的图。
+            ImageOps.exif_transpose(img, in_place=True)
             # 保持宽高比，把预览限制在 960×600 范围内。原始 body 仍可按原样归档。
-            thumb.thumbnail((960, 600))
+            img.thumbnail((960, 600))
+            # Mono8 的单通道可直接写灰度 JPEG，彩色图只在格式不支持时转换缩略图。
+            thumb = img if img.mode in ("L", "RGB") else img.convert("RGB")
             result = io.BytesIO()
-            thumb.convert("RGB").save(result, format="JPEG", quality=85)
-            return mime, result.getvalue()
+            thumb.save(result, format="JPEG", quality=85)
+            return (mime, result.getvalue(), size) if full else (mime, result.getvalue())
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(422, "需要可以解码的 JPEG 或 PNG 图片，且不超过 2400 万像素") from exc
 
 
-def ingest(item, raw):
+def ingest(item, raw, *, job=None):
     """处理一帧设备上报，分别返回预览是否更新和该零件视角是否成功关联原图。"""
     # received 使用服务端接收时刻，captured 优先使用设备拍摄时刻。后到的帧可能拍得更早。
     now = time.time()
     ts = item.captured_at.timestamp() if item.captured_at else now
-    mime, preview = image_info(raw)
+    detail = {}
+    if job:
+        job.check()
+        if job.previous_received is not None and now <= job.previous_received:
+            raise HTTPException(409, "相机画面尚未更新，请等待下一帧再拍摄")
+        if item.captured_at and job.preview_time is not None and ts <= job.preview_time:
+            raise HTTPException(409, "原图必须来自接到抓拍请求后的新帧")
+        mime, preview, size = image_info(raw, full=True)
+        detail.update(width=size[0], height=size[1], received=now, full_resolution=True)
+    else:
+        mime, preview = image_info(raw)
     # Frame 数据模型要求 pid 与 side 成对出现。只做预览时不会为每帧保存原图。
     # 外部文件写入先完成，可缩短数据库事务。后续事务回滚时，已保存的对象仍可能存在。
     key = save(item.station, raw, mime) if item.pid else None
     with engine.begin() as db:
+        if job:
+            job.check()
         # 同一工位的同一相机只有一行预览。按 captured 比较，旧帧不能覆盖更新的画面。
         changed = upsert(
             db,
@@ -66,15 +87,24 @@ def ingest(item, raw):
         )
         if changed:
             repo.emit(db, item.station, "frame", camera_id=item.camera_id, pid=item.pid, side=item.side)
+        elif job:
+            raise HTTPException(409, "相机已有更新帧，请重新拍摄")
         archived = False
         if key:
             # 两次比较的唯一键不同。例如 A 件的迟到照片仍可补齐 A 的缺面，
             # 同一台相机的预览则可以继续显示拍摄时间更新的 B 件。
             archived = repo.put_asset(
-                db, item.station, item.pid, item.side, key, mime, len(raw), ts, item.camera_id, item.name
+                db, item.station, item.pid, item.side, key, mime, len(raw), ts, item.camera_id, item.name,
+                expected=job.expected if job else None,
             )
+            if job:
+                if not archived:
+                    raise HTTPException(409, "该视角的照片已变化，请刷新后重新确认")
+                detail["asset_url"] = repo.asset_url(repo.asset_at(db, item.station, item.pid, item.side))
         # 迟到帧可能未更新画面，但仍计入接收量。计数与预览、素材和通知共同提交或回滚。
         repo.record_camera_minute(db, item.station, item.camera_id, now, len(raw), changed, archived)
+        if job:
+            job.check()
     # 到达这里时数据库事务已提交。ok 代表请求处理完成，两个布尔值描述实际写入结果。
     return dict(
         ok=True,
@@ -84,24 +114,59 @@ def ingest(item, raw):
         side=item.side,
         preview_updated=bool(changed),
         archived=archived,
+        **detail,
     )
 
 
-def snapshot(station, pid, side, camera_id):
-    """把已有预览复制到指定零件的一个视角，保存的是压缩后的 JPEG。"""
+def expected_version(station, pid, side, expected_asset):
+    """核对相对地址（包含 ?v=），将用户看到的版本一直保留到实际写入，空字典表示预期无记录。"""
+    if expected_asset is None:
+        return None
+    with engine.connect() as db:
+        expected = repo.asset_at(db, station, pid, side) or {}
+    if repo.asset_url(expected) != expected_asset:
+        raise HTTPException(409, "该视角的照片已变化，请刷新后重新确认")
+    return expected
+
+
+def accept_original(item, raw, ticket):
+    """原图只能提交到任务锁定的目标。提交或回滚完成后通知正在等待的浏览器。"""
+    job = capture.claim(item.station, item.camera_id, ticket)
+    try:
+        item = item.model_copy(update={"pid": job.pid, "side": job.side, "name": ""})
+        result = ingest(item, raw, job=job)
+    except HTTPException as exc:
+        capture.finish(job, HTTPException(exc.status_code, exc.detail))
+        raise
+    except Exception:
+        capture.finish(job, HTTPException(502, "原图保存失败，请检查存储和数据库"))
+        raise
+    capture.finish(job, result)
+    return result
+
+
+def snapshot(station, pid, side, camera_id, *, expected_asset=None, previous_received=None):
+    """复制压缩预览 JPEG 到指定视角，可要求画面更新且目标保持用户确认时的状态。"""
     # repo.snapshot 读取数据库，无需向相机发拍照指令。未指定相机时取本站最近收到的一路。
     r = repo.snapshot(station, camera_id)
     # 新鲜度根据服务器接收时间计算。超时或缺帧时返回 409，调用方可以等待预览刷新。
     if not r or time.time() - r["received"] > 30:
         raise HTTPException(409, "相机缺少近 30 秒内的画面")
+    if previous_received is not None and r["received"] <= previous_received:
+        raise HTTPException(409, "相机画面尚未更新，请等待下一帧再拍摄")
+    expected = expected_version(station, pid, side, expected_asset)
     b = r["preview"]
     key = save(station, b, "image/jpeg")
     with engine.begin() as db:
         # 使用本次存档的服务端时刻参与视角更新。读取后相机即使换帧，保存的仍是刚取出的 b。
         changed = repo.put_asset(
-            db, station, pid, side, key, "image/jpeg", len(b), time.time(), r["camera_id"]
+            db, station, pid, side, key, "image/jpeg", len(b), time.time(), r["camera_id"],
+            expected=expected,
         )
-    return dict(ok=changed, side=side, pid=pid)
+        if not changed and expected is not None:
+            raise HTTPException(409, "该视角的照片已变化，请刷新后重新确认")
+        url = repo.asset_url(repo.asset_at(db, station, pid, side))
+    return dict(ok=changed, side=side, pid=pid, camera_id=r["camera_id"], received=r["received"], asset_url=url)
 
 
 def classify(filename, body, pid):

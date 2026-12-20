@@ -4,7 +4,7 @@
 服务是否可用取决于 HTTP 就绪检查。单个子进程意外退出时，由父进程收尾。
 """
 
-import argparse, os, secrets, socket, subprocess, sys, time, webbrowser
+import argparse, json, os, secrets, socket, subprocess, sys, time, webbrowser
 from pathlib import Path
 from ipaddress import IPv4Address, IPv4Network
 from urllib.request import build_opener, ProxyHandler
@@ -67,6 +67,7 @@ def run():
     parser.add_argument("--simulate", action="store_true", help="独立模拟数据库和设备进程")
     parser.add_argument("--multi-demo", action="store_true", help="本机模拟三台采集电脑，使用单独数据库")
     parser.add_argument("--receiver", action="store_true", help="启用仅接收设备写入的局域网入口")
+    parser.add_argument("--hik", action="store_true", help="同时启动本机海康相机，可搭配 --receiver 接收其他电脑")
     parser.add_argument("--lan-ip", help="接收电脑的私网 IPv4，缺省时交互选择")
     parser.add_argument("--lan-port", type=int, default=8090, help="局域网上传端口")
     parser.add_argument("--open", action="store_true")
@@ -75,6 +76,8 @@ def run():
     args = parser.parse_args()
     if args.multi_demo:
         args.simulate = True
+    if args.hik and args.simulate:
+        parser.error("实机采集不能与模拟模式共用")
     if args.receiver and args.simulate:
         parser.error("模拟模式仅限本机，接收端请用 start_receiver.cmd")
     if args.lan_ip and not args.receiver:
@@ -110,7 +113,7 @@ def run():
         if env.get("INSPECT_MODE", "local") != "local":
             raise RuntimeError("本机入口仅接受 local。云端请用 deploy 目录的启动方案")
     lan = receiver_ip(args.lan_ip or env.get("INSPECT_LAN_IP")) if args.receiver else None
-    if args.multi_demo:
+    if args.multi_demo or (args.hik and not args.receiver):
         # 复用现场接收入口，但只绑定回环地址，不接收任何其他电脑的数据。
         lan = "127.0.0.1"
     if lan:
@@ -142,6 +145,8 @@ def run():
     }
     web_env["INSPECT_API_ORIGIN"] = url
     children = []
+    hik = None
+    stop_file = ROOT / ".stop-hik"
 
     def start(argv, config):
         """复用当前 Python 解释器与虚拟环境，以模块方式启动一个子进程，登记到 children 供统一关闭。"""
@@ -229,16 +234,42 @@ def run():
                 if env.get("INSPECT_TOKEN")
                 else "设备令牌文件 " + str(data / "device-token.txt")
             )
+        if args.hik:
+            # 设备端只拿本工位的设备凭据。令牌不写到相机配置、命令行或静态页面。
+            station = env.get("INSPECT_DEVICE_STATION") or env.get("INSPECT_STATION", "ST-03")
+            token = json.loads(env.get("INSPECT_STATION_TOKENS", "{}")).get(station) or env.get("INSPECT_TOKEN")
+            if not token:
+                token = (data / "device-token.txt").read_text(encoding="utf-8").strip()
+            ini = ROOT / "client/hik.local.ini"
+            if not ini.exists():
+                ini = ROOT / "client/hik.ini.example"
+            stop_file.unlink(missing_ok=True)
+            config = dict(web_env, INSPECT_TOKEN=token, INSPECT_BOUND_RECEIVER=receiver_url,
+                          INSPECT_BOUND_STATION=station, INSPECT_STOP_FILE=str(stop_file))
+            if env.get("INSPECT_HIK_SDK"):
+                config["INSPECT_HIK_SDK"] = env["INSPECT_HIK_SDK"]
+            hik = start(["client.camera_agent", "--config", str(ini)], config)
         print("看板", front + "/login", "  API", url + "/docs", "  按 Ctrl+C 停止", flush=True)
         if args.open:
             webbrowser.open(front + "/login")
         # poll() 返回 None 表示进程仍在运行，任一服务退出都会结束本次联动启动。
         while all(p.poll() is None for p in children):
+            if hik and stop_file.exists():
+                return
             time.sleep(1)
+        if hik and stop_file.exists():
+            return
         raise RuntimeError("有服务意外退出，已停止本组进程")
     except KeyboardInterrupt:
         pass
     finally:
+        if hik and hik.poll() is None:
+            # 让采集进程先停止取流、恢复临时曝光，再关闭接收端。
+            stop_file.touch()
+            try:
+                hik.wait(timeout=18)
+            except subprocess.TimeoutExpired:
+                pass
         # 按启动的相反顺序先停采集端和网关，最后停 API。超时后结束仍未退出的子进程。
         for p in reversed(children):
             if p.poll() is None:

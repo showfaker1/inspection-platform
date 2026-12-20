@@ -8,6 +8,14 @@ deploy/cloud.env
 backend/instance/
 client/camera.ini
 client/device-token.txt
+client/hik_sdk/
+client/hik.local.ini
+MvSDKLog/
+.stop-hik
 simulation/
-web/dist/
+web/dist/*
+!web/dist/static/
+web/dist/static/*
+!web/dist/static/live_views.*
+!web/dist/static/capture_panel.*
 .pytest_cache/

@@ -8,8 +8,8 @@ if "%~1"=="" if not exist "camera.ini" (
     pause
     exit /b 1
 )
-set "PKG=opencv-python"
-set "MODULE=cv2"
+set "PKG=opencv-python Pillow"
+set "MODULE=cv2,PIL"
 for %%A in (%*) do if /i "%%~A"=="--simulate" (
     set "PKG=Pillow"
     set "MODULE=PIL"

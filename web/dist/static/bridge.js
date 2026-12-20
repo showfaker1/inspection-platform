@@ -3,7 +3,7 @@
 const bridge = {
     sources: [], camera: '', mode: '', revision: 0, open: false, muted: false,
     events: null, timer: null, fetching: null, queued: false, online: false,
-    sensors: {}, modelURL: '', modelRevision: 0
+    sensors: {}, modelURL: '', modelRevision: 0, needBoard: false, queuedBoard: false
 };
 function stateLabel(state) {
     return state === 1 ? '合格' : state === 0 ? '不合格' : '待判定';
@@ -51,28 +51,46 @@ function updateLinkState(connected) {
     el.textContent = connected ? (bridge.events && bridge.events.readyState===1 ? '事件推送已连接' : '轮询同步') : '同步中断，正在重试';
     el.classList.toggle('down', !connected);
 }
-function queueRefresh() {
+// 同一小段时间多台采集电脑可能同时上报。合并通知，业务事件优先于单纯的帧更新。
+function queueRefresh(cameraOnly=false) {
+    if (cameraOnly !== true) bridge.needBoard = true;
     if (bridge.timer !== null) return;
-    bridge.timer = setTimeout(() => { bridge.timer = null; refreshData(); }, 150);
+    bridge.timer = setTimeout(() => {
+        const only = !bridge.needBoard;
+        bridge.needBoard = false;
+        bridge.timer = null;
+        refreshData(only);
+    }, 100);
 }
 function openEvents() {
     if (!window.EventSource || bridge.events) return;
     try {
         const src = bridge.events = new EventSource('/api/v1/events');
-        src.onmessage = queueRefresh;
-        src.onopen = queueRefresh;
+        src.onmessage = event => {
+            let cameraOnly = false;
+            try {
+                const msg = JSON.parse(event.data);
+                cameraOnly = msg.kind === 'frame' && !msg.pid && msg.station === bridge.station;
+            } catch { /* 无法识别的通知按完整看板重新同步。 */ }
+            queueRefresh(cameraOnly);
+        };
+        src.onopen = () => queueRefresh();
         src.onerror = () => { if (bridge.online) updateLinkState(true); };
     } catch { /* 浏览器无法建立事件流时沿用原周期轮询。 */ }
 }
-function refreshData() {
+function refreshData(cameraOnly=false) {
+    // 共用一个在途请求，避免旧快照晚到后覆盖刚收到的图。定时整页轮询继续兜底。
+    cameraOnly = cameraOnly === true && !!bridge.station && bridge.online;
     if (bridge.fetching) {
         bridge.queued = true;
+        if (!cameraOnly) bridge.queuedBoard = true;
         return bridge.fetching;
     }
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 8000);
     const target = PICK_PID;
-    const url = target == null ? '/api/data' : '/api/data?' + new URLSearchParams({pid:target});
+    const url = cameraOnly ? '/api/v1/cameras/live' :
+        target == null ? '/api/data' : '/api/data?' + new URLSearchParams({pid:target});
     bridge.fetching = fetch(url, {credentials:'same-origin',cache:'no-store',signal:controller.signal})
         .then(async res => {
             if (res.status === 401) {
@@ -81,11 +99,17 @@ function refreshData() {
             if (res.status === 304) {updateLinkState(true);return;}
             if (!res.ok) throw new Error('数据请求失败');
             const data = await res.json();
-            if (!data.stat || !Array.isArray(data.part_list)) throw new Error('返回值异常');
             // 在预构建页面中从会话加载身份。另一标签页切换账号后清空旧的选中状态。
             if (bridge.station && bridge.station !== data.station) {
                 location.replace('/'); return;
             }
+            if (cameraOnly) {
+                if (!Array.isArray(data.cameras)) throw new Error('相机列表异常');
+                updateLinkState(true);
+                updateCameras(data.cameras);
+                return;
+            }
+            if (!data.stat || !Array.isArray(data.part_list)) throw new Error('返回值异常');
             bridge.station = data.station;
             document.getElementById('stationId').textContent = data.station;
             document.getElementById('navStation').textContent = '工位 · ' + data.station;
@@ -101,13 +125,18 @@ function refreshData() {
             if (target !== PICK_PID) {bridge.queued=true;return;}
             renderData(data);
         }).catch(err => {
+            if (cameraOnly) { bridge.queued = bridge.queuedBoard = true; return; }
             updateLinkState(false);
             telemetry(bridge.sensors);
             cameraStatus();
             console.warn('检测数据同步失败', err);
         }).finally(() => {
             clearTimeout(timeout);bridge.fetching = null;
-            if (bridge.queued) {bridge.queued=false;queueRefresh();}
+            if (bridge.queued) {
+                const only = !bridge.queuedBoard;
+                bridge.queued = bridge.queuedBoard = false;
+                queueRefresh(only);
+            }
         });
     return bridge.fetching;
 }
@@ -155,7 +184,7 @@ function cameraStatus(error) {
     state.textContent = !c ? '未接入' : !bridge.online ? '同步中断' : c.online ? '在线' : '离线';
     state.className = online ? 'ok' : 'pending';
     hint.textContent = error || (active && online ? '服务端画面' :
-        preview || active ? [online ? '最新快照' : '历史快照',ageText(c?.age_s)].filter(Boolean).join(' · ') :
+        preview || active ? [online ? '实时预览' : '历史快照',ageText(c?.age_s)].filter(Boolean).join(' · ') :
         bridge.muted ? '已关闭' : '等待相机上传');
     hint.classList.toggle('warn',!!error || !online);
     const big=document.getElementById('bigCam');
@@ -224,15 +253,20 @@ function modelHint(msg) {
     el.textContent=msg;
     el.hidden=!msg;
 }
-function loadModel(src){
+function loadModel(src, fit){
     const url=mediaURL(src);
     if (!renderer || !window.THREE || !THREE.GLTFLoader) {modelHint('3D 视图不可用');return;}
     if (bridge.modelURL===url && url) return;
     bridge.modelURL=url;
+    bridge.outline=false;
+    bridge.photoFit=false;
+    bridge.solidMode=false;
+    const source=document.getElementById('modelSource');
+    source.textContent = url ? 'GLB · 零件模型' : '照片建模';
     const rev=++bridge.modelRevision;
     if (mesh) {scene.remove(mesh);disposeModel(mesh);mesh=null;}
     ROT_TWEEN=null;
-    modelHint(url?'加载模型中…':'暂无 3D 模型');
+    modelHint(url?'加载模型中…':(fit?.message||'暂无 3D 模型'));
     if (!url) return;
     const failure=()=>{if(rev===bridge.modelRevision)modelHint('模型加载失败');};
     const manager=new THREE.LoadingManager();
@@ -240,6 +274,10 @@ function loadModel(src){
     new THREE.GLTFLoader(manager).load(url, gltf=>{
         if(rev!==bridge.modelRevision){disposeModel(gltf.scene);return;}
         const bounds=new THREE.Box3().setFromObject(gltf.scene);
+        bridge.outline=gltf.asset?.generator==='Inspection2DOutline';
+        bridge.photoFit=gltf.asset?.generator==='InspectionPhotoFit';
+        if(bridge.outline) source.textContent='单图轮廓示意 · 厚度未测量';
+        if(bridge.photoFit) source.textContent='六面实拍拟合 · 非实测尺寸';
         const center=bounds.getCenter(new THREE.Vector3());
         const size=bounds.getSize(new THREE.Vector3());
         const max=Math.max(size.x,size.y,size.z);
@@ -247,7 +285,9 @@ function loadModel(src){
         gltf.scene.position.sub(center);
         mesh=new THREE.Group();
         mesh.add(gltf.scene);
-        mesh.scale.setScalar(1.7/max);
+        mesh.scale.setScalar((bridge.photoFit ? 2.1 : 1.7)/max);
+        // 切换零件时恢复初始视角，避免沿用上一个端面的放大倍数。
+        resetModel();
         scene.add(mesh);modelHint('');
     }, undefined, failure);
 }

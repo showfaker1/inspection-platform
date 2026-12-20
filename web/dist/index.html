@@ -279,8 +279,8 @@
         .hero-kpi .st.ok{color:#8df3bd;background:rgba(62,224,137,.12);border:1px solid rgba(62,224,137,.4)}
         .hero-kpi .st.ng{color:#ffb3bd;background:rgba(255,107,125,.12);border:1px solid rgba(255,107,125,.4)}
         .hero-label{
-            position:absolute;right:12px;bottom:10px;z-index:4;pointer-events:none;
-            font-family:Consolas,monospace;font-size:10px;letter-spacing:2.4px;color:#5f9ec9;
+            position:absolute;left:12px;top:45px;z-index:4;pointer-events:none;
+            font-size:11px;letter-spacing:.5px;color:#8bd9eb;background:#08111fb3;border-radius:4px;padding:3px 6px;
         }
 
         /* ================= 3D 工具条 ================= */
@@ -295,6 +295,11 @@
         }
         .model-tools button:hover{background:rgba(79,182,255,.22);color:#eaf5ff;border-color:rgba(79,182,255,.7)}
         .model-tools button.on{color:#8ff3e6;border-color:rgba(34,224,208,.55);background:rgba(10,40,40,.75)}
+        .model-tools.fit-views{position:static;flex-wrap:wrap;align-items:center;margin:0 0 10px}
+        .fit-views a{color:#79f6da;font-size:13px;margin-left:auto;padding:5px}
+        .fit-views + .model3d{height:min(61vh,575px)}
+        .fit-views + .model3d .tip{left:auto;right:10px;bottom:10px;pointer-events:none}
+        @media(max-width:600px){.model3d .tip{display:none}}
 
         /* ================= 缺陷标注 ================= */
         .vbox{position:relative;display:inline-block;max-width:96%;max-height:96%;line-height:0}
@@ -638,6 +643,10 @@
 </style>
     <link rel="stylesheet" href="/static/bridge.css">
     <script src="/static/bridge.js"></script>
+    <link rel="stylesheet" href="/static/live_views.css">
+    <link rel="stylesheet" href="/static/capture_panel.css">
+    <script defer src="/static/live_views.js"></script>
+    <script defer src="/static/capture_panel.js"></script>
 </head>
 <body>
 <div class="app">
@@ -940,7 +949,7 @@
                 <div class="hero-ring"></div>
                 <div class="hero-ring2"></div>
                 <div class="hero-scan"></div>
-                <div class="hero-label">CENTRAL INSPECTION</div>
+                <div class="hero-label" id="modelSource">GLB · 零件模型</div>
                 <div class="hero-kpi"><div class="id" id="heroId">—</div><span class="st pending" id="heroState">待判定</span></div>
                 <div id="modelHint" role="status">暂无 3D 模型</div>
                 <div class="model-tip">零件型号：<b id="modelName">—</b></div>
@@ -1045,20 +1054,28 @@ function updateModelButtons(){
 
 function setAutoRotate(v){
     autoRotate = !!v;
+    if(autoRotate) clearFaceSelection();
     if(autoRotate) ROT_TWEEN = null;
     updateModelButtons();
 }
 
 function rotateStep(deg){
     if(!mesh) return;
+    clearFaceSelection();
     autoRotate = false;
     ROT_TWEEN = (mesh.rotation.y || 0) + deg * Math.PI / 180;
     updateModelButtons();
 }
 
+function clearFaceSelection(){
+    document.querySelectorAll(".fit-views [data-face]").forEach(b=>b.classList.remove("on"));
+}
+
 function resetModel(){
     if(!mesh) return;
-    mesh.rotation.set(0, 0, 0);
+    clearFaceSelection();
+    if(bridge.photoFit) mesh.rotation.set(-0.15,-0.12,0);
+    else mesh.rotation.set(0, 0, 0);
     ROT_TWEEN = null;
     if(camera && window.INIT_CAM){
         camera.position.copy(window.INIT_CAM);
@@ -1066,7 +1083,7 @@ function resetModel(){
         camera.lookAt(0, 0, 0);
         camera.updateProjectionMatrix();
     }
-    autoRotate = true;
+    autoRotate = !bridge.photoFit;
     updateModelButtons();
 }
 
@@ -1131,7 +1148,8 @@ function pieOptions(){
                     return ctx.dataset.data[ctx.dataIndex] > 0;
                 },
                 formatter: function(value, ctx){
-                    const sum = ctx.dataset.data.reduce(function(a,b){return a+b;},0);
+                    if(ctx.dataIndex === 2) return value + " 件待判";
+                    const sum = ctx.dataset.data[0] + ctx.dataset.data[1];
                     return sum > 0 ? Math.round(value / sum * 100) + "%" : "";
                 }
             }
@@ -1143,11 +1161,11 @@ function initChart(){
     if (window.ChartDataLabels) Chart.register(window.ChartDataLabels);
     function makeData(){
         return {
-            labels: ["合格","不合格"],
+            labels: ["合格","不合格","待判定"],
             datasets: [{
-                data: [0,0],
-                backgroundColor: ["#3ee089","#ff6b7d"],
-                borderColor: ["rgba(20,50,40,.9)","rgba(60,20,28,.9)"],
+                data: [0,0,0],
+                backgroundColor: ["#3ee089","#ff6b7d","#d79a3e"],
+                borderColor: ["rgba(20,50,40,.9)","rgba(60,20,28,.9)","rgba(84,57,16,.8)"],
                 borderWidth: 2,
                 hoverOffset: 6
             }]
@@ -1177,18 +1195,21 @@ function renderData(data){
         document.getElementById("c-bad").innerText   = stat.bad_all;
         document.getElementById("c-rate").innerText = stat.total_all ? stat.rate_all + "%" : "—";
         if(chartToday && chartTotal){
-            for (const [chart, good, bad] of [[chartToday,stat.good_today,stat.bad_today],[chartTotal,stat.good_all,stat.bad_all]]) {
-                const old=chart.data.datasets[0].data;
-                if (old[0]!==good || old[1]!==bad) {
-                    chart.data.datasets[0].data=[good,bad];
+            for (const [chart,key] of [[chartToday,"today"],[chartTotal,"all"]]) {
+                // 无结论时以橙色扇区显示待判件数，已有判定时只比较合格与不合格。
+                const good=stat["good_"+key], bad=stat["bad_"+key];
+                const values=[good,bad,good+bad ? 0 : stat["pending_"+key]];
+                if(values.some((n,i)=>n!==chart.data.datasets[0].data[i])){
+                    chart.data.datasets[0].data=values;
                     chart.update("none");
                 }
             }
         }
-        document.getElementById("metaToday").innerHTML =
-            "合格 <b>" + esc(stat.good_today) + "</b> / 不合格 <b>" + esc(stat.bad_today) + "</b>";
-        document.getElementById("metaTotal").innerHTML =
-            "合格 <b>" + esc(stat.good_all) + "</b> / 不合格 <b>" + esc(stat.bad_all) + "</b>";
+        for(const [id,key] of [["metaToday","today"],["metaTotal","all"]]){
+            const rate=stat["total_"+key] ? stat["rate_"+key]+"%" : "待判定";
+            document.getElementById(id).textContent = "合格 "+stat["good_"+key]+" / 不合格 "+stat["bad_"+key]+
+                " / 待判 "+stat["pending_"+key]+"  ·  "+rate;
+        }
 
         // 弹层中的图片、待保存标注、模型和目标编号绑定到打开时的记录。
         if(overlayOpen && (document.getElementById("viewerStage") || document.getElementById("model3dWrap"))) return;
@@ -1249,7 +1270,10 @@ function renderData(data){
             ["工位", document.getElementById("stationId").textContent],
             ["已上传", Object.values(map).filter(Boolean).length + " / 6 面"],
             ["录入时间", t.time || "—"],
-            ["视图文件", t.view_file || "暂无视图文件"]
+            ["采集设备", [...new Set(Object.values(t.photo_sources||{}))].join("、") || "手动上传"],
+            ["实拍视角", FACE_KEYS.filter(k=>map[k]).map(k=>FACE_NAMES[k]).join("、") || "待采集"],
+            ["模型来源", t.photo_model?.state==="ready" ? "六面照片拟合 · 比例估算" :
+                (t.model_3d ? "已上传 GLB" : t.photo_model?.message || "可在零件报告中上传 GLB")]
         ]);
 
         const heroId = document.getElementById("heroId");
@@ -1261,15 +1285,16 @@ function renderData(data){
         }
         document.getElementById("modelName").innerText = t.name || "—";
         document.getElementById("modelId").innerText = "#" + t.pid;
-        loadModel(t.model_3d);
+        loadModel(t.model_3d, t.photo_model);
 
 
         setRow(document.getElementById("reportBox"), [
             ["零件编号", t.pid],
             ["零件名称", t.name || "—"],
             ["检测结果", stateLabel(t.state), stateStyle(t.state)],
-            ["检测数据", t.test_data || "无记录"],
-            ["瑕疵信息", t.defect_info || "无瑕疵记录"],
+            ["视角进度", Object.values(map).filter(Boolean).length + " / 6 面"],
+            ["检测数据", t.test_data || (t.state == null ? "等待人工或检测程序判定" : "未填写检测明细")],
+            ["瑕疵信息", t.defect_info || (t.state == null ? "尚未判定" : "未填写")],
             ["报告文件", t.report ? "已上传 PDF" : "下载时生成 PDF"],
             ["录入时间", t.time]
         ]);
@@ -1313,8 +1338,8 @@ function closeSheet(){
     const canvas = document.getElementById("modelCanvas");
     if(canvas && canvas.parentElement && canvas.parentElement.id === "model3dWrap"){
         currentModelCanvasHome.appendChild(canvas);
-        autoRotate = true;
-        updateModelButtons();
+        if(bridge.photoFit) resetModel();
+        else setAutoRotate(true);
         setTimeout(resize3D, 30);
     }
     document.getElementById("sheetBody").innerHTML = "";
@@ -1514,7 +1539,9 @@ function viewerStep(delta){
 /* ---------- 3D 放大 + 拖动旋转 ---------- */
 function open3D(){
     if(!renderer || !mesh) return;
-    openSheet("3D 模型 · 可拖动旋转", "按住拖动旋转 · 滚轮缩放 · 双击背景关闭", `
+    const heading = bridge.photoFit ? "六面照片拟合 · 近似模型" :
+        bridge.outline ? "单图轮廓示意 · 厚度未测量" : "3D 模型 · 可拖动旋转";
+    openSheet(heading, bridge.photoFit ? "比例来自照片，插口深度和倒角为示意" : "按住拖动旋转 · 滚轮缩放 · 双击背景关闭", `
         <div class="model3d" id="model3dWrap">
             <div class="tip">拖动旋转 · 滚轮缩放</div>
         </div>
@@ -1523,6 +1550,53 @@ function open3D(){
     const canvas = document.getElementById("modelCanvas");
     wrap.appendChild(canvas);
     buildModelTools(wrap);
+    if(bridge.photoFit){
+        // 与几何生成器共用 X 长轴、Z 顶面的方向约定。按选中面正视，保留滚轮和拖动。
+        const rotations={top:[0,0],bottom:[Math.PI,0],front:[-Math.PI/2,0],
+                         back:[Math.PI/2,0],left:[0,Math.PI/2],right:[0,-Math.PI/2]};
+        const nav=document.createElement('div');
+        nav.className='model-tools fit-views';
+        for(const key of FACE_KEYS){
+            const b=document.createElement('button');
+            b.textContent=FACE_NAMES[key];
+            b.dataset.face=key;
+            b.onclick=e=>{
+                e.stopPropagation();setAutoRotate(false);ROT_TWEEN=null;
+                clearFaceSelection();b.classList.add("on");
+                camera.position.set(0,0,3.4);camera.lookAt(0,0,0);
+                camera.zoom=(key==='left'||key==='right') ? 2.08 : Math.min(1.32, camera.aspect*1.12);
+                camera.updateProjectionMatrix();
+                mesh.rotation.set(...rotations[key],0);
+            };
+            nav.appendChild(b);
+        }
+        // 反光金属照片常带有明显的阴影。临时隐藏贴图便于看几何，不修改下载的模型。
+        const texture=document.createElement('button');
+        const updateMode=()=>{texture.textContent=bridge.solidMode?'显示实拍纹理':'只看形状';};
+        updateMode();
+        texture.onclick=e=>{
+            e.stopPropagation();
+            if(!mesh) return;
+            bridge.solidMode=!bridge.solidMode;
+            mesh.traverse(o=>{
+                const mat=o.material;
+                if(!mat) return;
+                if(bridge.solidMode && mat.map){
+                    mat.photoMap=mat.map;mat.map=null;mat.needsUpdate=true;
+                }else if(!bridge.solidMode && mat.photoMap){
+                    mat.map=mat.photoMap;delete mat.photoMap;mat.needsUpdate=true;
+                }
+            });
+            updateMode();
+        };
+        nav.appendChild(texture);
+        const download=document.createElement('a');
+        download.href=bridge.modelURL;
+        download.download=String(CUR_PART.pid)+'_photo.glb';
+        download.textContent='下载 GLB';
+        nav.appendChild(download);
+        wrap.before(nav);
+    }
     autoRotate = false;
     updateModelButtons();
     setTimeout(function(){ resize3D(); }, 40);
@@ -1552,7 +1626,7 @@ function openReport(){
             <div class="row"><span class="k">检测数据</span><span class="v">${esc(t.test_data || '无记录')}</span></div>
             <div class="row"><span class="k">瑕疵信息</span><span class="v ${t.state===0?'ng':''}">${esc(t.defect_info || '无瑕疵记录')}</span></div>
             <div class="row"><span class="k">视图文件</span><span class="v">${esc(t.view_file || '暂无视图文件')}</span></div>
-            <div class="row"><span class="k">3D 模型</span><span class="v">${t.model_3d ? '已上传' : '暂无模型文件'}</span></div>
+            <div class="row"><span class="k">3D 模型</span><span class="v">${esc(t.photo_model?.message || (t.model_3d ? '已上传' : '暂无模型文件'))}</span></div>
             <div class="row"><span class="k">报告文件</span><span class="v">${t.report ? '下载已上传的 PDF' : '下载时根据当前记录生成 PDF'}</span></div>
         </div>
         <div style="margin-top:14px;font-size:12px;color:#9fbcdd;letter-spacing:1px">六面图</div>
@@ -1568,8 +1642,6 @@ function openReport(){
                 <button class="snap-btn" data-side="right">右面</button>
                 <button class="snap-btn" data-side="top">顶面</button>
                 <button class="snap-btn" data-side="bottom">底面</button>
-                <button class="snap-btn" id="snapSixBtn" style="border-color:rgba(34,224,208,.45);color:#8ff3e6">
-                    连拍六面（间隔约 1.6 秒）</button>
             </div>
             <div class="uz-bar" id="uzBar"><i></i></div>
             <div class="uz-list" id="uzList"></div>
@@ -1599,13 +1671,13 @@ function openStats(){
             <div class="stat-card"><em>累计检测</em><b>${esc(s.total_all)}</b></div>
             <div class="stat-card"><em>累计合格</em><b class="ok">${esc(s.good_all)}</b></div>
             <div class="stat-card"><em>累计不合格</em><b class="ng">${esc(s.bad_all)}</b></div>
-            <div class="stat-card"><em>总合格率</em><b class="hi">${esc(s.rate_all)}%</b></div>
+            <div class="stat-card"><em>总合格率</em><b class="hi">${s.total_all ? esc(s.rate_all)+'%' : '待判定'}</b></div>
         </div>
         <div class="stat-cards">
             <div class="stat-card"><em>今日检测</em><b>${esc(s.total_today)}</b></div>
             <div class="stat-card"><em>今日合格</em><b class="ok">${esc(s.good_today)}</b></div>
             <div class="stat-card"><em>今日不合格</em><b class="ng">${esc(s.bad_today)}</b></div>
-            <div class="stat-card"><em>今日合格率</em><b class="hi">${esc(s.rate_today)}%</b></div>
+            <div class="stat-card"><em>今日合格率</em><b class="hi">${s.total_today ? esc(s.rate_today)+'%' : '待判定'}</b></div>
         </div>
         <div style="margin-top:6px;font-size:12px;color:#9fbcdd;letter-spacing:1px">当前看板零件明细（最新在前）</div>
         <table class="mini-table" style="margin-top:8px">
@@ -1673,6 +1745,7 @@ function initInteractions(){
     canvas.addEventListener("pointerdown", function(e){
         if(!mesh || e.button !== 0) return;
         dragging = true; pid = e.pointerId;
+        clearFaceSelection();
         sx = e.clientX; sy = e.clientY;
         ry = mesh.rotation.y; rx = mesh.rotation.x;
         autoRotate = false;
@@ -1686,7 +1759,7 @@ function initInteractions(){
         if(!dragging || !mesh || e.pointerId !== pid) return;
         mesh.rotation.y = ry + (e.clientX - sx) * 0.008;
         let nx = rx + (e.clientY - sy) * 0.008;
-        mesh.rotation.x = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, nx));
+        mesh.rotation.x = bridge.photoFit ? nx : Math.max(-Math.PI / 2, Math.min(Math.PI / 2, nx));
     });
 
     function endDrag(e){
@@ -1719,64 +1792,6 @@ function openAnnotate(side){
     refreshViewerKeepMode();
 }
 
-function snapSix(pid){
-    const list = document.getElementById("uzList");
-    const order = [["front", "正面"], ["right", "右面"], ["back", "背面"],
-                   ["left", "左面"], ["top", "顶面"], ["bottom", "底面"]];
-    let i = 0;
-    const sourceCamera = bridge.camera;
-    list.innerHTML = '<div class="ok">连拍使用相机最新画面，请确保持续上传，并按正、右、背、左、顶、底的顺序转动零件。</div>';
-    function next(){
-        if (!list.isConnected) return;
-        if(i >= order.length){
-            list.innerHTML += '<div>连拍结束，请核对各面的抓拍结果。</div>';
-            setTimeout(function(){ refreshData(); }, 400);
-            return;
-        }
-        const side = order[i][0], name = order[i][1];
-        i++;
-        const fd = new FormData();
-        fd.append("pid", pid);
-        if (sourceCamera) fd.append("camera_id", sourceCamera);
-        fd.append("side", side);
-        list.innerHTML += '<div>📷 抓拍 ' + name + ' …</div>';
-        fetch("/camera/snapshot", { method: "POST", body: fd, credentials: "same-origin" })
-          .then(function(r){ return r.json(); })
-          .then(function(j){
-              if(j.ok){ list.lastElementChild.className = "ok"; list.lastElementChild.textContent = "✓ " + name; }
-              else { list.lastElementChild.className = "err"; list.lastElementChild.textContent = "✗ " + name + "：" + (j.error || ""); }
-          })
-          .catch(function(){ list.lastElementChild.className = "err"; })
-          .finally(function(){ setTimeout(next, 1600); });
-    }
-    next();
-}
-
-function snapSide(pid, side){
-    const list = document.getElementById("uzList");
-    if(list) list.innerHTML = "抓拍中…";
-    const fd = new FormData();
-    fd.append("pid", pid);
-    if (bridge.camera) fd.append("camera_id", bridge.camera);
-    fd.append("side", side);
-    fetch("/camera/snapshot", { method: "POST", body: fd, credentials: "same-origin" })
-      .then(function(r){ return r.json(); })
-      .then(function(j){
-          if(list){
-              list.innerHTML = j.ok
-                  ? '<div class="ok">✓ 已抓拍 ' + side + ' 面</div>'
-                  : '<div class="err">抓拍失败：' + esc(j.error || "未知错误") + '</div>';
-          }
-           if(j.ok && list && list.isConnected) {
-               PICK_PID=String(pid);
-               refreshData().then(()=>{
-                   if(list.isConnected && String(CUR_PART?.pid)===String(pid)) openAnnotate(side);
-               });
-           }
-      })
-      .catch(function(e){ if(list) list.innerHTML = '<div class="err">抓拍出错：' + esc(e) + '</div>'; });
-}
-
 /* ================= 上传（拖拽 / 点击） ================= */
 function initUpload(pid){
     const zone = document.getElementById("uploadZone");
@@ -1794,11 +1809,8 @@ function initUpload(pid){
     });
     input.onchange = function(){ doUpload(pid, input.files, list, bar); input.value = ""; };
 
-    const sixBtn = document.getElementById("snapSixBtn");
-    if(sixBtn) sixBtn.onclick = function(e){ e.stopPropagation(); snapSix(pid); };
-
     document.querySelectorAll("#snapRow .snap-btn[data-side]").forEach(function(b){
-        b.onclick = function(e){ e.stopPropagation(); snapSide(pid, b.getAttribute("data-side")); };
+        b.onclick = function(e){ e.stopPropagation(); closeSheet(); window.openCapturePanel(b.dataset.side,pid); };
     });
 }
 

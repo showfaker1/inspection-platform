@@ -159,6 +159,19 @@ class SameOrigin:
                     if origin(value, allow_path=(name == "referer")) != base:
                         raise ValueError
         except ValueError:
+            # 从聊天或扩展打开时浏览器可能带跨站来源。仍拒绝原请求，只提供一次
+            # 本站导航的入口；不转发请求、不读会话、不在此页提供任何表单或业务数据。
+            if (scope["method"] == "GET" and scope["path"] in ("/", "/login")
+                    and headers.get("sec-fetch-dest") == "document"
+                    and headers.get("sec-fetch-site") in ("cross-site", "same-site")
+                    and not PUBLIC and headers.get("host", "").split(":")[0] in ("127.0.0.1", "localhost")):
+                return await HTMLResponse(
+                    '<!doctype html><html lang="zh"><meta charset="utf-8"><title>打开本机看板</title>'
+                    '<body style="background:#0a1628;color:#cceaff;font:16px sans-serif;padding:12vh 8vw">'
+                    '<h2>零件检测平台</h2><p>此链接来自站外。请从本机入口进入看板。</p>'
+                    '<a style="color:#67ebda" href="/login">进入本机登录页</a></body></html>',
+                    status_code=403, headers={"Cache-Control":"no-store", "X-Frame-Options":"DENY"}
+                )(scope, receive, send)
             return await problem(403, "请求来源不允许")(scope, receive, send)
         scope["public_origin"] = base
         return await self.app(scope, receive, send)

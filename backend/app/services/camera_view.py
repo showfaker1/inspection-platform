@@ -15,7 +15,6 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 from pydantic import Field
 
 from .. import settings
-from ..infrastructure.database import engine
 from ..repositories import inspections as repo
 
 GROUP = 6
@@ -47,12 +46,13 @@ def groups(rows):
         ), signature
 
 
-def for_board(data):
+def for_board(data, *, include_groups=True):
     """保留原下拉框的数据结构，另给出真实设备总数，防止把总览计成实体相机。"""
     physical = data["cameras"]
     data["camera_count"] = len(physical)
     data["online_count"] = sum(row["online"] for row in physical)
-    data["cameras"] = [info for info, _ in groups(physical)] + physical
+    if include_groups:
+        data["cameras"] = [info for info, _ in groups(physical)] + physical
 
 
 @lru_cache(maxsize=16)
@@ -93,8 +93,7 @@ def preview(station, camera_id):
     """单路沿用仓储查询。总览只从当前授权工位取图，未启用或分组不存在时返回空。"""
     if not virtual(camera_id):
         return repo.snapshot(station, camera_id)
-    with engine.connect() as db:
-        rows = repo.camera_meta(db, station)
+    rows = repo.live_cameras(station)
     for info, signature in groups(rows):
         if info["camera_id"] == camera_id:
             return dict(info, preview=compose(station, signature), revision=signature)

@@ -114,28 +114,46 @@ def set_result(item, create_only=False):
     return bool(changed)
 
 
-def put_asset(db, station, pid, side, key, mime, size, captured, camera_id="manual", name=""):
+def asset_at(db, station, pid, side):
+    """取单个视角的素材版本。条件更新用完整对象键和时间，前端只接收相对地址。"""
+    cols = assets.c
+    return db.execute(
+        select(cols.id, cols.object_key, cols.captured)
+        .where(cols.station == station, cols.pid == pid, cols.side == side)
+    ).mappings().first()
+
+
+def asset_url(row):
+    """生成与看板 pic_* 一致的带版本地址。空视角对应空串。"""
+    return f"/api/assets/{row['id']}?v={row['object_key'].split('/')[-1][:16]}" if row else ""
+
+
+def put_asset(db, station, pid, side, key, mime, size, captured, camera_id="manual", name="", *, expected=None):
     """把已存好的文件关联到零件。每个视角、模型和报告分别保留一条当前索引。"""
     # 素材表通过 station 和 pid 引用零件表，所以先确保父记录存在。
     ensure(db, station, pid, name)
     # 唯一键不含 camera_id。同一视角来自不同相机时仍按拍摄时间比较，其他视角不受影响。
     # 对象存储中的原文件由服务层先行保存，此处更新的是数据库中指向它的 object_key。
-    changed = upsert(
-        db,
-        assets,
-        dict(
-            station=station,
-            pid=pid,
-            side=side,
-            object_key=key,
-            mime=mime,
-            size=size,
-            captured=captured,
-            camera_id=camera_id,
-        ),
-        ["station", "pid", "side"],
-        clock="captured",
-    )
+    fields = dict(object_key=key, mime=mime, size=size, captured=captured, camera_id=camera_id)
+    values = dict(station=station, pid=pid, side=side, **fields)
+    keys = ["station", "pid", "side"]
+    if expected is None:
+        # 普通设备上报、人工上传和未传版本的旧抓拍接口沿用时间顺序。
+        changed = upsert(db, assets, values, keys, clock="captured")
+    elif not expected:
+        # 用户确认空位后，只有抢先插入的一方能成功。冲突时不更新对方刚写入的照片。
+        changed = upsert(db, assets, values, keys, update={})
+    else:
+        # 确认替换时只做条件 UPDATE。预检与对象保存期间即使另一个请求修改或删除了此行，
+        # 数据库也会原子地拒绝替换，既不重新建行，也不会发出成功事件。
+        c = assets.c
+        changed = db.execute(
+            update(assets).where(
+                c.station == station, c.pid == pid, c.side == side,
+                c.id == expected["id"], c.object_key == expected["object_key"],
+                c.captured == expected["captured"], c.captured <= captured,
+            ).values(**fields)
+        ).rowcount
     if changed:
         # 索引写入、零件更新时间和 asset 事件共用调用方事务，三者一起提交。
         db.execute(
@@ -184,7 +202,7 @@ def annotate(station, pid, boxes):
         emit(db, station, "defects", pid=str(pid), count=len(boxes))
 
 
-def list_parts(db, station, *, limit=100, offset=0, pid=None, query="", state="", descending=False):
+def list_parts(db, station, *, limit=100, offset=0, pid=None, query="", state="", descending=False, model_sources=None):
     """按工位筛选并分页，返回带素材地址的零件列表和分页前的匹配总数。
 
     星号之后的参数只能用名称传入。调用方可以选用精确编号、模糊搜索或判定状态，
@@ -215,6 +233,7 @@ def list_parts(db, station, *, limit=100, offset=0, pid=None, query="", state=""
         r.update(
             time=r["create_time"],
             pics=0,
+            photo_sources={},
             boxes=len(r["defects"]),
             model=False,
             model_3d="",
@@ -229,10 +248,14 @@ def list_parts(db, station, *, limit=100, offset=0, pid=None, query="", state=""
             select(assets).where(assets.c.station == station, assets.c.pid.in_(list(mapped)))
         ).mappings():
             row = mapped[a["pid"]]
+            # 仅在看板内部保留同一查询快照的素材版本，不把对象存储路径发给浏览器。
+            if model_sources is not None and a["side"] in (*SIDES, "model"):
+                model_sources.setdefault(a["pid"], {})[a["side"]] = dict(a)
             # 给浏览器的是受权限控制的 API 地址。v 取摘要前缀，内容改变后可切换缓存版本。
-            url = f"/api/assets/{a['id']}?v={a['object_key'].split('/')[-1][:16]}"
+            url = asset_url(a)
             if a["side"] in SIDES:
                 row["pic_" + a["side"]] = url
+                row["photo_sources"][a["side"]] = a["camera_id"]
                 row["pics"] += 1
             elif a["side"] == "model":
                 row.update(model_3d=url, model=True)
@@ -326,7 +349,30 @@ def camera_meta(db, station):
     return result
 
 
-def data(station, pid=None, limit=100):
+def live_cameras(station):
+    """高频刷新只查一遍相机元数据，不加载预览图、工件或统计表。"""
+    with engine.connect() as db:
+        return camera_meta(db, station)
+
+
+def publish_photo_model(station, pid, source, key, size, marker):
+    """原子核对六张照片和原模型。运算期间有人重拍或上传手工模型时放弃过期结果。"""
+    with engine.begin() as db:
+        if db.dialect.name == "sqlite":
+            # 先取得写锁再读，避免版本比较和模型写入之间插入另一笔照片事务。
+            db.exec_driver_sql("BEGIN IMMEDIATE")
+        stmt = select(assets).where(
+            assets.c.station == station, assets.c.pid == pid, assets.c.side.in_((*SIDES, "model"))
+        ).order_by(assets.c.id).with_for_update()
+        current = {a["side"]: dict(a) for a in db.execute(stmt).mappings()}
+        if current != source:
+            return False
+        # 模型尚不存在时也必须使用仅插入的条件写入，不能覆盖同时上传的 CAD。
+        return put_asset(db, station, pid, "model", key, "model/gltf-binary", size, time.time(),
+                         camera_id=marker, expected=current.get("model", {}))
+
+
+def data(station, pid=None, limit=100, *, model_sources=None):
     """组合一次看板请求所需的零件、统计、相机和传感器数据。
 
     多条查询复用一条连接。并发更新期间，各查询可见的数据取决于数据库隔离级别，
@@ -334,10 +380,10 @@ def data(station, pid=None, limit=100):
     """
     now = time.time()
     with engine.connect() as db:
-        rows, count = list_parts(db, station, limit=limit)
+        rows, count = list_parts(db, station, limit=limit, model_sources=model_sources)
         if pid and not any(p["pid"] == pid for p in rows):
             # 从详情链接打开旧零件时追加一次精确查询，最多多返回一件，总记录数保持不变。
-            rows = list_parts(db, station, pid=pid, limit=1)[0] + rows
+            rows = list_parts(db, station, pid=pid, limit=1, model_sources=model_sources)[0] + rows
         sensors = {}
         for row in db.execute(select(last_values).where(last_values.c.station == station)).mappings():
             # 各指标的来源和时间可以不同。保留最后一个值，用 online、age_s 表示是否过期。

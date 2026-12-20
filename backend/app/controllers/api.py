@@ -11,7 +11,7 @@ from fastapi.responses import Response, StreamingResponse
 from fastapi.concurrency import run_in_threadpool
 from .. import settings as cfg
 from ..services.auth import user_for
-from ..services import ingestion, camera_view
+from ..services import ingestion, camera_view, capture, photo_models
 from ..models.contracts import Frame, Telemetry, Result, Annotation, Code, Side, ID
 from ..repositories import inspections as repo
 
@@ -77,16 +77,27 @@ def frame(
     side: str | None = Form(None),
     name: str = Form(""),
     captured_at: str | None = Form(None),
+    can_capture: bool = Form(False),
+    capture_id: str | None = Form(None, max_length=128),
 ):
     """接收一张 JPEG 或 PNG。省略 pid 与 side 时仅更新预览，同时传入二者才归档。
     文件通过 multipart 传输，其他字段从表单获取。Frame 校验元数据，ingestion.ingest 校验图像并保存。
     """
     authorize(request, station)
+    if capture_id is not None:
+        # 工件和视角只能由已登录的操作员指定。即使设备额外传入，也不参与任务的目标选择。
+        item = Frame(station=station, camera_id=camera_id, captured_at=captured_at)
+        return ingestion.accept_original(item, image.file.read(8 * 1024**2 + 1), capture_id)
     item = Frame(
         station=station, camera_id=camera_id, pid=pid, side=side, name=name, captured_at=captured_at
     )
     # 多读一个字节用来识别超限文件，超过 8 MiB 会由业务层拒绝，避免把截断的数据当成完整照片。
-    return ingestion.ingest(item, image.file.read(8 * 1024**2 + 1))
+    result = ingestion.ingest(item, image.file.read(8 * 1024**2 + 1))
+    if result["preview_updated"] and item.pid is None:
+        ticket = capture.acknowledge(item, can_capture)
+        if ticket:
+            result["capture_id"] = ticket
+    return result
 
 
 @router.post("/api/v1/telemetry")
@@ -127,6 +138,16 @@ def history(
     return repo.telemetry_history(station, limit, before_id, device_id)
 
 
+@router.get("/api/v1/cameras/live")
+def camera_live(request: Request):
+    """只取当前工位的预览版本、状态与地址。设备凭据沿用 /api/data 的实体相机视图。"""
+    station = scope(request)
+    data = dict(station=station, cameras=repo.live_cameras(station))
+    capture.describe(data)
+    camera_view.for_board(data, include_groups=hasattr(request.state, "user"))
+    return data
+
+
 @router.get("/api/v1/cameras/history")
 def camera_history(
     request: Request, camera_id: Code | None = None,
@@ -146,7 +167,11 @@ def board(request: Request, pid: Code | None = None):
     """返回一次大屏快照，包含统计、零件、图片地址、相机和传感器。
     选中较早的 pid 时仓储会补查。账号名只在浏览器 Session 分支中提供。
     """
-    data = repo.data(scope(request), pid=pid)
+    station = scope(request)
+    sources = {}
+    data = repo.data(station, pid=pid, model_sources=sources)
+    photo_models.describe(data, sources, pid, schedule=hasattr(request.state, "user"))
+    capture.describe(data)
     data["demo"] = cfg.DEMO
     if hasattr(request.state, "user"):
         data["username"] = request.state.user["username"]
@@ -245,14 +270,36 @@ def camera_off(request: Request):
 
 
 @router.post("/camera/snapshot")
-def snapshot(
-    request: Request, pid: Code = Form(...), side: Side = Form(...), camera_id: camera_view.View | None = Form(None)
+async def snapshot(
+    request: Request, pid: Code = Form(...), side: Side = Form(...),
+    camera_id: camera_view.View | None = Form(None),
+    station: Code | None = Form(None),
+    expected_asset: str | None = Form(None, max_length=256),
+    previous_received: float | None = Form(None, ge=0, allow_inf_nan=False),
+    full_resolution: bool = Form(False),
 ):
-    """把指定相机最近的预览 JPEG 保存到零件指定视角。若需检测原图，使用设备归档接口。"""
-    station = user_for(request)["station"]
+    """保存指定相机的最新预览。expected_asset 传空串只允许新增，传现有 pic_* 地址才允许替换。"""
+    current = (await run_in_threadpool(user_for, request))["station"]
+    # FastAPI 可能把空文本表单值转换成默认值 None。检查原表单，区分“确认空位”和旧版未传字段。
+    form = await request.form()
+    keys = ("station", "pid", "side", "camera_id", "expected_asset", "previous_received", "full_resolution")
+    if any(len(form.getlist(k)) > 1 for k in keys):
+        raise HTTPException(422, "抓拍参数不允许重复")
+    if "station" in form and station != current:
+        raise HTTPException(403, "登录工位已变化，请刷新看板")
+    if "expected_asset" in form and expected_asset is None:
+        expected_asset = ""
     if camera_view.virtual(camera_id):
         raise HTTPException(409, "请先选择一台实体相机，再保存该视角的照片")
-    return ingestion.snapshot(station, pid, side, camera_id)
+    if not camera_id and (expected_asset is not None or previous_received is not None or full_resolution):
+        raise HTTPException(422, "请先选择一台实体相机")
+    if full_resolution:
+        expected = await run_in_threadpool(ingestion.expected_version, current, pid, side, expected_asset)
+        return await capture.request(current, camera_id, pid, side, expected, previous_received)
+    return await run_in_threadpool(
+        ingestion.snapshot, current, pid, side, camera_id,
+        expected_asset=expected_asset, previous_received=previous_received,
+    )
 
 
 async def valid(request, station):

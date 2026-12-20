@@ -8,6 +8,7 @@ import argparse
 from configparser import ConfigParser, Error as ConfigError
 from contextlib import nullcontext
 from datetime import datetime, timezone
+from io import BytesIO
 from math import isfinite
 import os
 from pathlib import Path
@@ -49,6 +50,16 @@ def load_config(path):
         raise ValueError("请填写 source，并将 side 设为 front、back、left、right、top 或 bottom。")
     if not isfinite(interval) or not 0 < interval <= 86400 or not isfinite(archive) or archive < 0:
         raise ValueError("interval 须大于零且不超过一天，archive_seconds 须为非负秒数。")
+    # 联动启动时总电脑指定实际监听地址。避免把本机设备令牌发到示例里的其他地址。
+    bound = os.getenv("INSPECT_BOUND_RECEIVER")
+    bound_station = os.getenv("INSPECT_BOUND_STATION")
+    if bound or bound_station:
+        if not bound or not bound_station:
+            raise ValueError("联动启动必须同时提供接收地址和工位。")
+        server = server_url(bound)
+        station = checked_id(bound_station)
+        if source != "hikrobot":
+            raise ValueError("海康联动模式只支持 source = hikrobot。")
     token = os.environ.get("INSPECT_TOKEN", "").strip()
     if not token:
         try:
@@ -78,14 +89,17 @@ def parse_source(value):
 class LatestCamera:
     """后台连续收帧，读取失败时释放设备并重新打开。每台电脑只保留一路最新画面。"""
 
-    def __init__(self, source):
-        """只在真实相机模式加载 OpenCV，避免模拟模式访问任何硬件。"""
-        self.source = parse_source(source)
-        os.environ.setdefault("OPENCV_LOG_LEVEL", "SILENT")
-        os.environ.setdefault("OPENCV_FFMPEG_LOGLEVEL", "-8")
-        import cv2
-
-        self.cv = cv2
+    def __init__(self, source, config_path=DEFAULT_CONFIG):
+        """按输入源选择海康 SDK 或 OpenCV，模拟模式不创建此对象。"""
+        self.hik = None
+        if source == "hikrobot":
+            self.hik = hik_source(config_path)
+        else:
+            self.source = parse_source(source)
+            os.environ.setdefault("OPENCV_LOG_LEVEL", "SILENT")
+            os.environ.setdefault("OPENCV_FFMPEG_LOGLEVEL", "-8")
+            import cv2
+            self.cv = cv2
         self.stop = Event()
         self.changed = Condition()
         self.latest = None
@@ -99,10 +113,32 @@ class LatestCamera:
     def __exit__(self, *_):
         """通知读帧循环停止，并给驱动留出释放相机的时间。"""
         self.stop.set()
-        self.reader.join(timeout=3)
+        self.reader.join(timeout=6)
+
+    def publish(self, pixels):
+        """仅替换最新帧引用。读取硬件、压缩和传输均在锁外执行。"""
+        with self.changed:
+            self.latest = (monotonic(), datetime.now(timezone.utc), pixels)
+            self.changed.notify_all()
+
+    def read_hik(self):
+        """真实相机断开时关闭 SDK 后再重试，绝不切换到其他摄像头或样图。"""
+        delay = 1
+        while not self.stop.is_set():
+            try:
+                with self.hik as camera:
+                    while not self.stop.is_set():
+                        self.publish(camera.read())
+                        delay = 1
+            except (RuntimeError, OSError) as exc:
+                print(f"{exc}  {delay} 秒后重连。", flush=True)
+                self.stop.wait(delay)
+                delay = min(30, delay * 2)
 
     def read_loop(self):
         """驱动断开后最多每 30 秒尝试重连一次，连接成功收到首帧后重置等待时间。"""
+        if self.hik:
+            return self.read_hik()
         cv = self.cv
         delay = 1
         while not self.stop.is_set():
@@ -120,9 +156,7 @@ class LatestCamera:
                     if not ok or pixels is None:
                         break
                     delay = 1
-                    with self.changed:
-                        self.latest = (monotonic(), datetime.now(timezone.utc), pixels)
-                        self.changed.notify_all()
+                    self.publish(pixels)
             except cv.error:
                 pass  # 设备底层异常可能带有 RTSP 凭据，不打印原始异常。
             finally:
@@ -133,13 +167,15 @@ class LatestCamera:
                 self.stop.wait(delay)
                 delay = min(30, delay * 2)
 
-    def capture(self):
+    def capture(self, archive=False):
         """只取本次采样开始后收到的新帧，再在锁外压缩，避免重复上传断线前的旧图。"""
         start = monotonic()
         with self.changed:
             if not self.changed.wait_for(lambda: self.latest is not None and self.latest[0] >= start, 12):
                 raise RuntimeError("尚未收到新画面，请检查相机连接")
             _, stamp, pixels = self.latest
+        if self.hik:
+            return stamp, hik_jpeg(pixels, archive)
         try:
             ok, raw = self.cv.imencode(".jpg", pixels, [self.cv.IMWRITE_JPEG_QUALITY, 88])
             if not ok:
@@ -147,6 +183,42 @@ class LatestCamera:
             return stamp, raw.tobytes()
         except self.cv.error:
             raise RuntimeError("无法编码相机画面") from None
+
+
+def hik_source(path):
+    """海康的型号、序列号和曝光只在采集电脑读取。选配的 SDK 目录相对配置文件解析。"""
+    if __package__:
+        from .hik_camera import HikCamera
+    else:
+        from hik_camera import HikCamera
+    cfg = ConfigParser(interpolation=None)
+    cfg.read(path, encoding="utf-8-sig")
+    options = cfg["hikrobot"] if cfg.has_section("hikrobot") else {}
+    exposure = options.get("exposure_ms", "").strip()
+    folder = options.get("sdk_dir", "").strip()
+    bundled = DEFAULT_CONFIG.parent / "hik_sdk"
+    sdk_dir = path.resolve().parent / folder if folder else os.getenv("INSPECT_HIK_SDK")
+    if not sdk_dir and bundled.is_dir():
+        sdk_dir = bundled
+    return HikCamera(model=options.get("model", "MV-CS200-10UM"),
+                     serial=options.get("serial", ""), sdk_dir=sdk_dir,
+                     exposure_ms=float(exposure) if exposure else None)
+
+
+def hik_jpeg(pixels, archive):
+    """预览在上传前缩小，保留灰度。归档保留完整尺寸，按接收端限制逐级调整 JPEG 质量。"""
+    if not archive:
+        # 读取线程持有的是原尺寸图像。派生一张小图，避免原地 thumbnail 影响归档。
+        scale = min(960 / pixels.width, 600 / pixels.height)
+        if scale < 1:
+            size = (max(2, round(pixels.width * scale)), max(2, round(pixels.height * scale)))
+            pixels = pixels.resize(size, reducing_gap=2.0)
+    for quality in ((92, 85, 75, 60, 45) if archive else (88,)):
+        out = BytesIO()
+        pixels.save(out, "JPEG", quality=quality)
+        if out.tell() <= 8 * 1024**2:
+            return out.getvalue()
+    raise RuntimeError("原图压缩后仍超过 8 MiB，请调整相机分辨率或降低噪声")
 
 
 def simulated_frame(index, side):
@@ -167,29 +239,47 @@ def run(path, simulate=False, cycles=0):
     """持续上传最新帧，首张及到期帧同时归档。cycles 为零时自动重试并始终跳过积压画面。"""
     server, station, camera, side, source, interval, archive, token = load_config(path)
     mode = "模拟" if simulate else "相机"
-    policy = f"首帧及每 {archive:g} 秒归档" if archive else "仅预览"
+    on_demand = not simulate and source == "hikrobot" and interval <= 3
+    policy = f"首帧及每 {archive:g} 秒归档" if archive else "定时归档已关闭"
+    if on_demand:
+        policy += " · 支持按需原尺寸抓拍"
     print(f"{mode}采集 · {station} / {camera} / {side} · 每 {interval:g} 秒上传 · {policy}", flush=True)
     print("按 Ctrl+C 停止。断线时仅保留最新画面。", flush=True)
-    capture = nullcontext() if simulate else LatestCamera(source)
+    capture = nullcontext() if simulate else LatestCamera(source, path)
+    stop_file = os.getenv("INSPECT_STOP_FILE")
     with InspectClient(server, token, station) as api, capture as device:
         sent, retry = 0, 1
         next_archive = 0.0
         while not cycles or sent < cycles:
+            if stop_file and Path(stop_file).is_file():
+                break
             start = monotonic()
             try:
-                stamp, image = simulated_frame(sent, side) if simulate else device.capture()
+                due = bool(archive and start >= next_archive)
+                stamp, image = simulated_frame(sent, side) if simulate else device.capture(archive=due)
                 pid = None
                 fields = {}
-                if archive and monotonic() >= next_archive:
+                if due:
+                    # 取到有效图后再预约下次归档。若存储故障，下一帧仍发轻量预览。
+                    next_archive = monotonic() + archive
                     pid = archive_pid(camera, stamp)
                     fields = dict(pid=pid, side=side, name=f"{camera} {mode}定时照片")
                 # 普通预览完全省略 pid 和 side，不建零件记录。归档帧同时更新预览，
                 # 只保存该视角照片，不向结果接口提交合格或不合格结论。
+                if on_demand and not due:
+                    fields["can_capture"] = True
                 result = api.frame(camera, image, captured_at=stamp.isoformat(), **fields)
+                if on_demand and result.get("capture_id"):
+                    # 收到指令后取下一张新图。一次上传失败不重复使用票据，避免误存下一视角。
+                    moment, original = device.capture(archive=True)
+                    saved = api.frame(camera, original, capture_id=result["capture_id"],
+                                      captured_at=moment.isoformat())
+                    if not saved.get("archived"):
+                        raise RuntimeError("原尺寸照片未确认归档，请在看板核对")
+                    print(f"{camera} 已上传一张原尺寸照片，{len(original)} 字节", flush=True)
                 if pid and not result.get("archived"):
                     raise RuntimeError("照片未确认归档")
                 if pid:
-                    next_archive = start + archive
                     print(f"照片已归档  {pid}  待判定", flush=True)
                 if result.get("preview_updated") is False:
                     raise RuntimeError("预览保留了较新的画面，请核对设备时钟及相机编号")

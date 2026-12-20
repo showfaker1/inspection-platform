@@ -1,5 +1,32 @@
 # 多台电脑各接一台相机，共用一个看板
 
+## 海康工业相机的接入步骤
+
+1. 在每台连接海康相机的电脑安装 Windows 64 位 Python 3.13 和厂商的 [MVS](https://www.hikrobotics.com/en/machinevision/service/download/)，勾选 USB3 Vision 驱动、64 位运行库和 Python 开发示例。用 MVS 试拍后关闭取流。驱动和 MVS 不随工程包一起分发。
+2. 总电脑双击 `start_receiver.cmd`，选择采集电脑能到达的局域网 IPv4。若总电脑也连接相机，改用 `start_hik.cmd --receiver`。只在同机试用时双击 `start_hik.cmd`，此时上传端口只绑定本机。
+3. 在每台远端采集电脑把 `client/hik.ini.example` 复制成 `client/camera.ini`，填写总电脑显示的地址和工位。把总电脑的 `backend/instance/device-token.txt` 私下复制为采集电脑的 `client/device-token.txt`。若总电脑改用自定义工位令牌，请配置对应值。切勿公开令牌、数据库或登录 Cookie。
+4. 例如总电脑地址为 192.168.1.20，三台电脑可按下表分配。各机用 `source = hikrobot`，修改 `[hikrobot]` 中的型号。相机编号按采集位置分配，同工位不能重复。只有当前电脑接了多台同型号相机时才必须填 `serial`。
+
+| 采集端 | server | station | camera_id | side |
+|---|---|---|---|---|
+| A | http://192.168.1.20:8090 | ST-03 | PC-01 | top |
+| B | http://192.168.1.20:8090 | ST-03 | PC-02 | front |
+| C | http://192.168.1.20:8090 | ST-03 | PC-03 | left |
+
+5. 双击各自的 `client/start_camera.cmd`。在总电脑本机打开 `http://127.0.0.1:8080/`，登录对应工位，点击「多视图」或切换相机。仅在可信隔离网络使用明文 HTTP，远端采集电脑不要填回环地址。网络排查可从采集电脑打开总电脑的 `http://192.168.1.20:8090/health`，按实际 IP 替换。
+
+### 相机设置和存储
+
+- 单机联动配置使用 `client/hik.local.ini`，不存在时读取 `hik.ini.example`。联动启动时由总电脑提供地址、工位和令牌。独立采集电脑使用 `camera.ini`。换机后找不到 SDK 时配置 `sdk_dir` 或环境变量 `INSPECT_HIK_SDK`，该目录下需包含 `runtime/Win64_x64/MvCameraControl.dll` 和 `Development/Samples/Python/MvImport`。也支持已安装的 MVS 环境变量。仅供本机的运行库可放到 `client/hik_sdk`。
+- 海康配置默认临时曝光 14 ms，留空则保留相机曝光。使用连续模式，程序不改触发方式。采集线程仅保留最新图，默认约 0.5 秒一次预览，按比例缩至 960×600 以内，以 JPEG 和采集时间上传。断线重连时等待新图，不补传中间预览。关闭程序前用 Ctrl+C 或同机的 `stop_hik.cmd` 正常退出。
+- 海康配置默认 `archive_seconds = 0`。SQLite 的 `iv_cameras` 保留各路最新图，`iv_camera_minutes` 按工位、编号和分钟记录上传、更新、归档次数及总字节数。改为 60 会把首张及后续约每分钟一张按原尺寸压缩归档，单图不超过 8 MiB。每次定时归档生成独立待判编号，翻面拍摄请保持 0。
+- **单机逐面拍摄**　同一件只建一个编号，翻到选中面，等画面稳定后按空格。窗口提示拍摄中时保持实物不动。收到已保存提示后再翻面。缩略图表示已存，点选后可以确认重拍。如果编辑了零件编号，请先移开输入焦点。下一件点击「新编号」。
+- 本版海康端在上传间隔不大于 3 秒时声明原图能力。选「原尺寸拍摄」时，看板通过 `POST /camera/snapshot` 请求抓拍。接收端在下一次预览回执中下发一次性编号，采集端收到后另取新帧，上传原尺寸 JPEG。每次请求最多等待 10 秒，超时请先核实已存照片再重拍。默认使用单个 API 进程，抓拍请求不跨进程共享。只有显示「保存预览图」的旧版或其他采集端才从最新缩略图抓拍。
+- 六面属于同一零件时，在「采集」里选同一编号、切换相机或翻面再保存。自动产线应使用条码或 PLC 给出的同一 `pid`，各端用 `InspectClient.frame(..., pid=同一编号, side=各自视角)`；不要依赖各机独立的定时照片编号合并零件。
+- 上传入口为 `POST /api/v1/frames`，用 Bearer 设备令牌和 multipart 表单。接收电脑校验工位、图像和时间，防止迟到画面覆盖新帧。模型、判定和传感器分别走 `/api/v1/models`、`/api/v1/results`、`/api/v1/telemetry`。看板使用登录会话、SSE 和相机元数据，不持有上传令牌。
+
+## 通用 USB 和 RTSP 配置
+
 指定一台电脑做**接收端**，只在这台电脑启动 `start_receiver.cmd`、登录看板和保存资料。其他电脑做**采集端**，每台接一只 USB 相机或一路 RTSP 流，分别启动 `client\start_camera.cmd`。
 
 要让画面出现在同一个看板，所有采集端都要填**相同的接收地址和工位**，使用该工位的设备令牌，**每台的相机编号必须不同**。两台电脑各自的第一只 USB 相机都可以是 `source = 0`。
