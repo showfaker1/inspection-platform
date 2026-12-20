@@ -1,0 +1,21 @@
+# 正式 A 电脑请复制为 defect.local.ini，在旁边放置 dual-a-token.txt（仅令牌一行）。
+# 模拟联调请复制为 defect.demo.ini，使用独立的 dual-a-demo-token.txt 和 --simulate。
+# B 电脑只使用自己的令牌。两台电脑的令牌不可互换，不要写入本文件。
+[camera]
+stage = A
+# 填写 B 电脑显示的局域网接收地址，例如 http://192.168.1.20:8090。
+# 仅在可信局域网使用明文 HTTP。模拟和正式地址可能不同，不能共用令牌。
+server =
+# 海康工业相机填 hikrobot；普通 USB 摄像头填本机序号，如 0。
+source = hikrobot
+# 仅控制预览间隔（秒）。收到任务后立即等待新帧并按原分辨率保存。
+interval = 1
+
+[hikrobot]
+model = MV-CS200-10UM
+# 同一台电脑连接多台同型号相机时填写目标序列号。
+serial =
+# 留空使用相机自身曝光；使用手动曝光时可填毫秒数。
+exposure_ms = 14
+# MVS SDK 根目录，含 runtime 和 Development。留空则自动查找。
+sdk_dir =

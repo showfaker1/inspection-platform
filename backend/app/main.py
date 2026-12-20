@@ -14,7 +14,7 @@ from sqlalchemy import text
 from .infrastructure.database import initialize, engine
 from .infrastructure.objects import StorageError
 from .services.auth import bootstrap
-from .controllers import auth, api, pages, reports
+from .controllers import auth, api, pages, reports, dual
 from . import settings as cfg
 
 
@@ -39,7 +39,7 @@ app = FastAPI(
     openapi_url=None if cfg.CLOUD else "/openapi.json",
 )
 # auth 管账号，api 管设备与大屏数据，pages 管页面上下文，reports 管文件下载与备份。
-for controller in (auth, api, pages, reports):
+for controller in (auth, api, pages, reports, dual):
     app.include_router(controller.router)
 
 

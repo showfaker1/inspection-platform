@@ -39,8 +39,9 @@ from reportlab.platypus import Flowable, Paragraph, SimpleDocTemplate, Table, Ta
 
 from .. import settings as cfg
 from ..infrastructure.database import engine, sqlite
-from ..infrastructure.objects import store
+from ..infrastructure.objects import store, storage_path
 from ..models.contracts import ID, SIDES
+from ..models import dual
 from ..models.tables import parts, assets, staff, readings, last_values, cameras, camera_minutes
 from ..repositories import inspections as repo
 
@@ -328,7 +329,7 @@ def _directory(station):
     if not re.fullmatch(ID, station):
         raise HTTPException(400, "工位无效")
     # 工位名区分大小写，Windows 路径通常不区分。使用固定长度摘要隔离目录。
-    path = cfg.DATA.resolve() / "backups" / hashlib.sha256(station.encode()).hexdigest()
+    path = storage_path(cfg.DATA.resolve()) / "backups" / hashlib.sha256(station.encode()).hexdigest()
     # 不接受解析后被符号链接等重定向到其他位置的备份目录。
     if path.resolve() != path:
         raise HTTPException(403, "备份目录无效")
@@ -399,9 +400,23 @@ def storage_stats(station, backups=None):
         ]
         # 内层 sum 拼出一行内的字段相加表达式，外层 SQL SUM 再合计该工位的所有行。
         size = db.scalar(sa.select(sa.func.sum(sum(lengths))).where(parts.c.station == station))
+        # 业务备份包含两站的每次复拍。只累计归档证据，不计预览和缩略图。
+        dual_images = db.scalar(sa.select(sa.func.sum(dual.tasks.c.size)).where(
+            dual.tasks.c.station == station, dual.tasks.c.object_key.is_not(None)
+        ))
+        for table, columns in (
+            (dual.parts, ("pid", "phase", "disposition_note")),
+            (dual.tasks, ("note", "measurements", "error")),
+            (dual.events, ("text",)),
+        ):
+            texts = [sa.func.coalesce(sa.cast(table.c[name], sa.Text), "") for name in columns]
+            byte_counts = [sa.func.length(sa.cast(c, sa.LargeBinary)) if sqlite else sa.func.octet_length(c)
+                           for c in texts]
+            subtotal = db.scalar(sa.select(sa.func.sum(sum(byte_counts))).where(table.c.station == station))
+            size = (size or 0) + (subtotal or 0)
     return dict(
         db=int(size or 0),
-        imgs=sum(sizes.get(side, 0) for side in SIDES),
+        imgs=sum(sizes.get(side, 0) for side in SIDES) + (dual_images or 0),
         models=sizes.get("model", 0),
         backups=sum(b["size"] for b in backups),
         backup_count=len(backups),
@@ -417,8 +432,6 @@ def _write_archive(archive, station):
     独立的事务边界，因此依赖素材按摘要命名、写入后内容保持不变这一约定。
     """
     files = {}
-    # 仅保留相机编号、时间等元数据，排除实时预览的二进制字段。
-    camera_fields = [col for col in cameras.c if col.name != "preview"]
     # 显式列出要导出的业务表，避免把账号、密码摘要、登录会话或内部事件表一起导出。
     datasets = (
         ("parts", parts),
@@ -439,7 +452,12 @@ def _write_archive(archive, station):
             )
 
         # version 表示备份数据结构的版本。导出时间携带时区，demo 标明数据是否来自模拟环境。
-        dest.write(b'{"version":1,"station":')
+        # 有双站记录时增加任务、追溯、设备和零件表。纯旧版工位的备份格式不变。
+        has_dual = db.scalar(sa.select(dual.parts.c.id).where(dual.parts.c.station == station).limit(1))
+        if has_dual:
+            datasets += (("dual_parts", dual.parts), ("dual_tasks", dual.tasks),
+                         ("dual_events", dual.events), ("dual_cameras", dual.cameras))
+        dest.write(b'{"version":2,"station":' if has_dual else b'{"version":1,"station":')
         emit(station)
         dest.write(b',"demo":')
         emit(cfg.DEMO)
@@ -447,16 +465,22 @@ def _write_archive(archive, station):
         emit(datetime.now(repo.CST).isoformat(timespec="seconds"))
         for name, table in datasets:
             dest.write(b',"' + name.encode("ascii") + b'":[')
-            stmt = sa.select(*camera_fields) if table is cameras else sa.select(table)
+            # 缩略图和实时预览可以重建。每次采集的原图另按不可变对象键写入 ZIP。
+            stmt = sa.select(*(c for c in table.c if c.name not in {"preview", "thumb"}))
             # 每个业务表都单独限定 station，按主键排序。yield_per 控制批量读取的行数。
             stmt = stmt.where(table.c.station == station).order_by(table.c.id)
             for i, row in enumerate(db.execute(stmt.execution_options(yield_per=500)).mappings()):
                 record = dict(row)
-                if table is assets:
-                    filename = _asset_name(station, record)
+                if table is assets or (table is dual.tasks and record.get("object_key")):
+                    # ZIP 去重只保存读取时需要的字段，避免大量复测数据留在内存。
+                    ref = dict(station=station, object_key=row["object_key"], size=row["size"],
+                               mime="image/jpeg" if table is dual.tasks else row["mime"])
+                    filename = _asset_name(station, ref)
+                    if table is dual.tasks and filename[:64] != row["digest"]:
+                        raise HTTPException(502, "双站原图摘要与任务记录不符")
                     path = "assets/" + filename
                     # 同一文件可能被多个零件引用。每条素材记录仍然保留，ZIP 只写一份相同文件。
-                    files.setdefault(path, row)
+                    files.setdefault(path, ref)
                     # 移除部署环境专用的对象键，改用包内相对路径并附上校验摘要。
                     record.pop("object_key")
                     record.update(path=path, sha256=filename[:64])

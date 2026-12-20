@@ -38,6 +38,18 @@ def view(template, u, **context):
 @router.get("/")
 def home(request: Request):
     """先检查 Session 再允许进入大屏。实时统计等数据由浏览器另行请求 /api/data。"""
+    return view("dual" if cfg.DUAL else "board", user_for(request))
+
+
+@router.get("/dual")
+def dual_board(request: Request):
+    """两道人工质检流程与原版数据使用不同的 API 和表。"""
+    return view("dual", user_for(request))
+
+
+@router.get("/classic")
+def classic_board(request: Request):
+    """保留原版六面采集和单站判定入口。"""
     return view("board", user_for(request))
 
 

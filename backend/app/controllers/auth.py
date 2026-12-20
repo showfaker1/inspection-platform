@@ -213,7 +213,7 @@ def me_api(request: Request, response: Response):
 def login_options(response: Response):
     """向尚未登录的静态登录页提供当前注册开关，页面无须为开关变化重新构建。"""
     response.headers["Cache-Control"] = "no-store"
-    return {"allow_register": cfg.ALLOW_REGISTER}
+    return {"allow_register": cfg.ALLOW_REGISTER, "dual": cfg.DUAL, "simulation": cfg.DEMO}
 
 
 @router.post("/api/auth/logout")

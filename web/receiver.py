@@ -1,6 +1,6 @@
 """可选的车间局域网接收入口。仅由 run.py --receiver 在用户指定的地址启动。
 
-此进程复用网关的连接池、体积限制和上游响应处理，但只允许四类设备写入。
+此进程复用网关的连接池、体积限制和上游响应处理，只允许显式列出的设备接口。
 看板、登录、归档下载和设备读取接口只在接收电脑的本机服务上提供。
 此入口采用 HTTP，仅用于可信且隔离的网络。端口绑定和源地址检查不能提供加密。
 """
@@ -17,6 +17,9 @@ UPLOADS = frozenset(
         "/api/v1/telemetry",
         "/api/v1/results",
         "/api/v1/models",
+        "/api/v2/device/preview",
+        "/api/v2/device/claim",
+        "/api/v2/device/complete",
     }
 )
 PRIVATE = tuple(

@@ -26,7 +26,8 @@ def build():
     home = views.get_template("board.html").render(
         active="home", compiled=True, demo=False, user=dict(station="—", username="—")
     )
-    for name, html in [("login.html", login), ("index.html", home)]:
+    dual = views.get_template("dual.html").render()
+    for name, html in [("login.html", login), ("index.html", home), ("dual.html", dual)]:
         # 静态服务器不会再执行 Jinja。若仍残留模板标记，立即报告出错的入口文件。
         if "{%" in html or "{{" in html:
             raise RuntimeError("模板中有未展开的表达式 " + name)

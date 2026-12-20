@@ -1,0 +1,15 @@
+# B 电脑由接收端启动器自动传入实际地址、本机令牌、队列路径和运行模式。
+# 要调整相机型号或切换普通 USB 摄像头，请复制本文件为 dimension.local.ini 后修改。
+[camera]
+stage = B
+server = http://127.0.0.1:8090
+source = hikrobot
+interval = 1
+
+[hikrobot]
+model = MV-CS200-10UM
+# 同一台电脑连接多台同型号相机时填写目标序列号。
+serial =
+# 毫秒，留空保留当前设备曝光设置。
+exposure_ms = 14
+sdk_dir =

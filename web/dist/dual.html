@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>航空零部件 · 双工位质检中心</title>
+  <link rel="stylesheet" href="/static/dual.css">
+  <script src="/static/dual.js" defer></script>
+</head>
+<body>
+<main>
+  <header class="panel">
+    <div class="brand">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><g stroke="currentColor" fill="none" stroke-width="1.8"><circle cx="24" cy="24" r="17"/><circle cx="24" cy="24" r="10"/><path d="M2 24h10m24 0h10M24 2v10m0 24v10M5 14V5h9m20 0h9v9M5 34v9h9m20 0h9v-9"/></g><path fill="#78ecf3" d="m18 24 4 4 8-9 2 2-10 11-6-6z"/></svg>
+      <div><h1>航空零部件 · 双工位质检中心</h1><small>DUAL-STATION INSPECTION</small></div>
+    </div>
+    <nav><a href="/dual" class="active">双工位</a><a href="/classic">六面看板</a><button id="connections">设备状态</button><a href="/backups" id="backups" hidden>备份</a></nav>
+    <div class="account"><span id="user">验证会话中</span><a href="/logout">退出</a></div>
+  </header>
+  <div class="sys"><span id="net" class="muted">正在连接</span><span id="mode" hidden></span><span id="station"></span><time id="clock"></time></div>
+  <div id="warning" role="alert" hidden></div>
+  <section id="metrics" class="panel" aria-label="工件汇总"></section>
+  <section id="feeds" class="pair" aria-label="实时相机"></section>
+  <section class="lower">
+    <article class="panel list">
+      <div class="cap"><h2>工件流转</h2><button class="link" id="export">导出列表</button></div>
+      <div class="filters">
+        <select id="filter" aria-label="筛选工件">
+          <option value="all">全部工件</option><option value="pending">在检</option>
+          <option value="waiting">待移交</option><option value="review">待复核</option>
+          <option value="ng">不合格</option><option value="ok">合格</option><option value="abnormal">异常</option>
+        </select>
+        <form id="lookup"><input id="search" type="search" maxlength="48" placeholder="查找或扫码定位工件" aria-label="搜索工件编号"><button>查询</button></form>
+      </div>
+      <div class="scroll">
+        <table><thead><tr><th>工件编号</th><th>外观</th><th>尺寸</th><th>当前状态</th><th>更新时间</th></tr></thead><tbody id="rows"></tbody></table>
+        <p id="empty" class="hint" hidden></p>
+      </div>
+      <div class="foot" id="count"></div>
+    </article>
+    <article class="panel trace" id="trace">
+      <div class="cap"><h2>同件追溯</h2><strong class="code" id="current"></strong></div>
+      <div id="detail"></div>
+    </article>
+  </section>
+  <footer><span>人工判定 · 未接入自动算法和机械臂</span><span>实时预览与归档原图分开保存</span></footer>
+</main>
+<dialog id="popup" aria-labelledby="title"><div class="cap"><h2 id="title"></h2><button type="button" id="dismiss" aria-label="关闭">×</button></div><div id="body"></div></dialog>
+<div role="status" id="toast" hidden></div>
+</body></html>

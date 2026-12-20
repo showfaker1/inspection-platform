@@ -37,7 +37,8 @@ if STORAGE not in ("oss", "local"):
 # 登录后按秒计算固定有效期，默认 43200 秒即 12 小时。是否开放自助注册也按环境区分。
 SESSION_TTL = int(os.getenv("INSPECT_SESSION_SECONDS", "43200"))
 ALLOW_REGISTER = os.getenv("INSPECT_ALLOW_REGISTER", "0" if CLOUD else "1") == "1"
-COOKIE = "inspect_sid"
+# 浏览器在同一主机的不同端口共享 Cookie。双站联调不能挤掉正式看板的会话。
+COOKIE = "inspect_dual_demo_sid" if DEMO and os.getenv("INSPECT_DUAL_DEMO") == "1" else "inspect_sid"
 INITIAL_USER = os.getenv("INSPECT_ADMIN", "admin")
 if not 2 <= len(INITIAL_USER) <= 20 or INITIAL_USER.strip() != INITIAL_USER:
     raise RuntimeError("INSPECT_ADMIN must be 2-20 characters with no surrounding whitespace")
@@ -86,3 +87,15 @@ if ADMIN_KEY and len(ADMIN_KEY) < 24:
     raise RuntimeError("INSPECT_ADMIN_KEY requires 24+ characters")
 if CLOUD and DEVICE_STATION == "*":
     raise RuntimeError("Wildcard device tokens are not allowed in cloud mode")
+
+# 双站由两个独立凭据启用，未配置时继续使用原有看板。设备不能自报工序或者任意工位。
+DUAL_TOKENS = {k: os.getenv("INSPECT_DUAL_TOKEN_" + k, "") for k in ("A", "B")}
+DUAL = all(DUAL_TOKENS.values())
+DUAL_STATION = DEVICE_STATION if DEVICE_STATION and DEVICE_STATION != "*" else STATION
+if any(DUAL_TOKENS.values()) and (
+    not DUAL or len(set(DUAL_TOKENS.values())) != 2 or
+    not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,47}", DUAL_STATION) or
+    any(len(t) < 24 or not t.isascii() or not t.isprintable() or " " in t or t == TOKEN
+        for t in DUAL_TOKENS.values())
+):
+    raise RuntimeError("请配置两枚不同的双站设备令牌，至少 24 位可打印 ASCII 字符，不含空格，不复用旧令牌。")

@@ -26,8 +26,9 @@ from starlette.datastructures import Headers, UploadFile
 from starlette.requests import ClientDisconnect
 
 ROOT = Path(__file__).resolve().parent
-# 只有这两个页面可使用不包含用户数据的预构建文件。文件不存在时仍可用模板渲染。
-BUILT = {"login.html": ROOT / "dist/login.html", "board.html": ROOT / "dist/index.html"}
+# 以下静态入口不嵌入账号或工件数据。仍须由后端核对会话后才能提供页面。
+BUILT = {"login.html": ROOT / "dist/login.html", "board.html": ROOT / "dist/index.html",
+         "dual.html": ROOT / "dist/dual.html"}
 # 限制整个 HTTP 请求体，包含 multipart 各字段及边界。单个文件的限制另由后端检查。
 MAX_BODY = 64 * 1024 * 1024
 # TEMPLATES 限制可加载的模板名。PAGES 限定哪些请求可能返回需要渲染的页面数据。
@@ -40,6 +41,7 @@ TEMPLATES = frozenset(
         "backups",
         "board",
         "database",
+        "dual",
         "line",
         "login",
         "nav",
@@ -52,6 +54,8 @@ TEMPLATES = frozenset(
 )
 PAGES = {
     "/",
+    "/classic",
+    "/dual",
     "/login",
     "/workbench",
     "/database",

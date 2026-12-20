@@ -1,8 +1,104 @@
-# 流水线零件检测平台
+# 流水线零件检测平台 · 双工位质检
 
-多台电脑各接一台相机，自动上传到同一台接收电脑。操作员在原版看板里查看实时画面、历史照片、传感器读数和零件检测结果。
+一条线用两台电脑。**电脑 A 拍外观，电脑 B 拍尺寸并运行接收服务、数据库和看板。** 操作员在 B 机上同时看两路画面，按工件编号发起拍照、核对移交、查看两站原图和复测历史。旧版六面采集、模型和单站记录保留在「六面看板」。
 
-## 海康实机版 v2.1.0
+## 下载双工位版 v2.2.0
+
+| Windows x64 安装包 | 适用电脑 |
+|---|---|
+| [B 端完整工程 ZIP](https://github.com/showfaker1/inspection-platform/raw/refs/heads/codex/downloads-v2.2.0/inspection-platform-windows-x64.zip) | 总控电脑，含双路看板、后端、建表代码、尺寸采集程序和离线依赖。单机模拟只需这个包 |
+| [A 端外观采集 ZIP](https://github.com/showfaker1/inspection-platform/raw/refs/heads/codex/downloads-v2.2.0/inspection-camera-windows-x64.zip) | 连接外观相机的电脑，含采集程序、配置模板和离线依赖。设备令牌由 B 端单独分发 |
+
+[SHA-256 校验清单](https://github.com/showfaker1/inspection-platform/blob/codex/downloads-v2.2.0/SHA256SUMS.txt) · [本版源代码](https://github.com/showfaker1/inspection-platform/tree/v2.2.0) · [查看下载目录](https://github.com/showfaker1/inspection-platform/tree/codex/downloads-v2.2.0)
+
+请先安装 Python 3.13 x64 并完整解压。真实相机的厂商驱动和 SDK 需单独安装。模拟模式可以直接运行，不需要相机。下载包中不含现场数据和设备令牌。
+
+## 快速启动
+
+| 想做什么 | 从哪里开始 |
+|---|---|
+| 先在一台电脑试用 | 双击 `start_dual_demo.cmd`，打开 [模拟看板](http://127.0.0.1:8180/)，用 `demo` / `DemoPreview2026!` 登录 |
+| 两台电脑先测网络和收图 | B 机运行 `start_dual_pair_demo.cmd`，A 机按下方步骤运行 `client\start_defect.cmd --simulate` |
+| 接入两台真实相机 | B 机运行 `start_dual.cmd`，A 机运行 `client\start_defect.cmd`。新建正式库默认 `admin` / `12345678`，首次使用请改密。已有账号沿用原密码 |
+| 查设备配置、请求参数和数据库 | [采集端配置](client/README.md) · [双工位接口与数据库](docs/双工位接口与数据库.md) · [数据库与阿里云 OSS](docs/数据库与阿里云OSS配置.md) |
+
+## 两台电脑如何配合
+
+```text
+电脑 A · 外观站                              电脑 B · 尺寸站和总机
+工业相机 1 → A 采集程序 ── 预览 / 领任务 / 交原图 ──┐
+            本地待传队列                           ↓
+                                           设备接收入口 ← B 采集程序 ← 工业相机 2
+                                                   ↓
+                                            FastAPI 业务服务 ←→ 本机双路看板
+                                                ├─ 关系数据库
+                                                └─ 照片归档（本机或 OSS）
+```
+
+- A、B 采集程序各用一个独立设备令牌，主动向接收入口发请求。A 不需要安装数据库或开放入站端口，也不持有 B 的管理员密码。
+- 两站默认约每秒上传一次小图，预览只保留最新帧。看板约每 1.2 秒查询一次状态。点击拍照后采集程序领取任务，再取一张新图，先在本机排队，再传原分辨率 JPEG。页面显示「已归档」后才能复核。
+- 当前由人确认工件到位、触发拍照并判定外观。尺寸站由人录入量具实测值和上下限，服务端按公差复核。**尚未实现从照片自动测量、自动识别缺陷或控制机械臂。** 现场请在工件放稳后再拍，等本次原图回传后再移动工件。
+- 两路预览和「最近拍摄」仅供监看。需要确认某件产品时，查看「同件追溯」里的归档原图、拍摄时间和判定记录。
+
+## 先跑通一件工件
+
+用 Windows x64 和 Python 3.13 x64，在本机可写目录解压完整工程，保留 `wheels` 文件夹。启动脚本会准备虚拟环境、安装依赖并构建静态前端。单机模拟无需相机或 SDK。初次启动是空库，拍照才会生成记录。
+
+1. 在 B 机启动 `start_dual_demo.cmd`。两路都显示「模拟 · 实时预览」、在线且接收时间更新后，输入新编号，例如 `LOT-001`，点击「外观拍照」。
+2. 在「同件追溯」点击「复核外观」，核对照片，选择「外观通过」或「外观不合格」。不合格会终止流转，可登记已人工剔除或处置失败，系统不会向机械臂发命令。
+3. 对通过件，在 B 站核对实物编号，输入或扫描 `LOT-001`，点击「核对移交」并确认收到。未通过、未移交或编号不一致时，不能直接进入尺寸采集。
+4. 在 B 站点击「尺寸拍照」，原图回传后点击「录入尺寸」。例如在模拟库中填内径 `32.01 mm`、下限 `31.95`、上限 `32.05`。可添加多项，任意一项超限即为 NG，等于边界仍为 OK。上述数字仅供联调。
+5. 选中该编号，查看 A、B 两张照片和流转记录。点击「查看全部采集」核查历史。复拍会保留之前的原图与判定，同一件在汇总中只计一次。外观一旦移交或确认剔除，就不能再改外观。
+6. 合格率为已合格件数除以已判定件数。在检包括待移交，超时和拍摄失败单列异常。列表默认显示最近 100 件及待移交、已移交待拍件，旧件按完整编号查询。「导出列表」导出当前筛选结果，完整业务留存请用管理员「备份」。
+
+## 两台电脑分开部署
+
+请使用上方 v2.2.0 的两个包，或用同版本的源码与离线依赖。下方 v2.1.0 下载链接仅用于旧流程。两机时钟应保持同步。下面的 `192.168.1.20` 仅为示例，请替换为 B 机与 A 机互通的私网 IPv4。
+
+| 项目 | 两机模拟 | 两机正式 |
+|---|---|---|
+| B 端启动 | `start_dual_pair_demo.cmd` | `start_dual.cmd` |
+| B 端本地看板 | `http://127.0.0.1:8180/` | `http://127.0.0.1:8080/` |
+| A 配置文件，在 `client` 下 | `defect.demo.ini` | `defect.local.ini` |
+| A 配置内的 `server` | `http://192.168.1.20:8190` | `http://192.168.1.20:8090` |
+| B 默认生成的 A 专用令牌文件 | `simulation\dual-pair\dual-a-demo-token.txt` | `backend\instance\dual-a-token.txt` |
+| A 端在 `client` 目录执行 | `.\start_defect.cmd --simulate` | `.\start_defect.cmd` |
+| 停止 B 端 | `.\stop_dual.cmd pair` | `.\stop_dual.cmd` |
+
+1. **先启动 B。** 正式接海康时，先在各自电脑上安装 MVS 运行库、USB3 Vision 驱动及 Python 开发示例，关闭占用相机的调焦工具。将 [尺寸站配置](client/dimension.ini.example) 复制为 `client\dimension.local.ini`，核对实际型号与序列号。模拟时跳过这一步。启动后按窗口提示选择 B 的局域网地址。
+2. **再启动 A。** 将 [外观站配置](client/defect.ini.example) 复制为表中对应文件，修改 `server`。正式使用时核对相机配置。将 B 端生成的 **A 专用**令牌文件私下复制到 A 的 `client` 目录，保持文件名不变。不要把 B 端令牌、数据库、`.env` 或云密钥发到 A 机。
+3. **检查通信。** 在 A 机访问 B 接收地址后加 `/health`，应看到 `inspection-receiver`。再启动 A 程序，从 B 机看两路接收时间和同一编号的两张归档图。健康检查只验证地址和端口，不能证明鉴权和拍照成功。接收端使用明文 HTTP，只用于可信隔离局域网。只允许必要的设备访问接收端口，不要将看板、数据库或 API 映射到公网。
+4. **停机或切换模式。** A 端按 Ctrl+C，B 端按表中方式停止。单机模拟另用 `.\stop_dual.cmd demo`。单机与两机模拟使用不同数据目录，默认端口相同，切换前先停原模式。正式入口与旧版 `start_hik.cmd`、`start_receiver.cmd` 共用端口，请勿同时启动。
+
+## 数据、异常和后续开发
+
+正式模式默认使用 `backend/instance/inspection.sqlite` 和本地对象目录，沿用既有账号及旧表，新增 `iv_dual_parts`、`iv_dual_tasks`、`iv_dual_events`、`iv_dual_cameras` 四张表。可切换 PostgreSQL 或用私有 OSS 保存原图，采集端始终只连接 B 机。首次在已有库上启用前，请停服备份数据目录及对象。模拟模式单独使用 `simulation/dual` 或 `simulation/dual-pair`，不会读取正式库或 OSS。
+
+采集任务从发起起 60 秒内有效。网络中断时，已拍原图随原任务号补传。过期、冲突的回执会被隔离，现场应先确认工件编号和位置，再主动复拍。预览掉帧不补传。任务重试以服务端记录为准，重启后可按编号查原图。
+
+| 维护位置 | 职责 |
+|---|---|
+| [启动器](run.py) · [双站运行配置](dual_runtime.py) | 管理 Web、API、接收端和相机进程，隔离令牌与数据目录 |
+| [采集程序](client/dual_agent.py) · [离线队列](client/dual_queue.py) | 主动预览、领单、拍照、重试。`on_capture` 是将来对接本地算法的入口 |
+| [控制器](backend/app/controllers/dual.py) · [业务服务](backend/app/services/dual.py) | 会话权限、设备身份、工序约束、判定与移交 |
+| [数据模型](backend/app/models/dual.py) · [仓储](backend/app/repositories/dual.py) | 表结构、请求校验、事务、事件追溯与统计 |
+| [页面](web/templates/dual.html) · [接口调用](web/static/dual.js) · [样式](web/static/dual.css) | 双路预览、拍照、人工复核、按编号追溯。执行 `python -m web.build` 更新 `web/dist` |
+
+`POST /api/v2/integrations/{agent,algorithm,robot,report}` 分别预留智能体、算法、机械臂和报告接口。登录后调用返回 HTTP 501，未接入 Coze、语音、传送带到位信号或真实执行器。设备上传和人工判定已独立可用。接口示例、会话权限、状态转换与备份范围见 [双工位接口与数据库](docs/双工位接口与数据库.md)。
+
+本版已在 Windows 本机用两个独立模拟采集进程和真实 HTTP 接口联调，覆盖两站通过、不同工序不合格、待移交、编号不符与阈值边界。模拟照片只验证传输、存储和操作流程，现场两台电脑与两台工业相机仍需联机验收。可在 B 端项目根目录执行以下测试。
+
+```powershell
+.\.venv\Scripts\python.exe tests\test_dual_client.py
+.\.venv\Scripts\python.exe tests\test_dual_flow.py
+.\.venv\Scripts\python.exe tests\test_receiver.py
+```
+
+---
+
+## 旧版兼容说明 · 海康实机版 v2.1.0
+
+以下为原有多路监控、单站六面采集和模型功能的使用说明，使用 `/api/v1` 和单独的业务表。旧截图、接口数量、验收记录和下载地址只对应旧版本。
 
 **一台相机拍六面**　选择同一零件编号，点「采集」，将高亮的一面对准相机。等手离开画面、零件放稳后按一下空格或点「拍摄并上传」。等确认已保存后再翻到下一面。每次保存后自动跳到未拍的面，可自行切换顺序，已拍的面显示缩略图。全部拍完仍为待判定，不用现在选合格或不合格。下一件请点「新编号」。
 
@@ -29,7 +125,7 @@
 
 [下载完整交付包](https://github.com/showfaker1/inspection-platform/raw/refs/heads/codex/downloads-v2.1.0/inspection-platform-windows-x64.zip) · [下载相机采集端](https://github.com/showfaker1/inspection-platform/raw/refs/heads/codex/downloads-v2.1.0/inspection-camera-windows-x64.zip) · [部署指南](docs/数据库与阿里云OSS配置.md) · [接口索引](docs/接口索引.md)
 
-## 一、现在的系统架构
+## 一、旧版多路监控架构
 
 ```text
 电脑 A + 相机 1 ──┐
@@ -52,18 +148,18 @@
 
 下图是三个独立模拟采集进程同时上传时的浏览器实测截图。左上角的原版相机下拉框可选择“多路总览”、`PC-01`、`PC-02` 或 `PC-03`，双击画面可放大。
 
-![原版看板同时显示三路模拟采集画面和本地归档记录](docs/多机联调.png)
+[查看旧版三路模拟采集和本地归档截图](https://github.com/showfaker1/inspection-platform/blob/04073d6/docs/多机联调.png)
 
 定时归档照片默认处于待判定状态。接收算法结果或人工判定后才计算良率。若多台电脑拍摄同一件零件，需由产线程序提供统一的 `pid` 和各自的 `side`。
 
 <details>
 <summary>查看六面照片、3D 模型、模拟判定与传感数据</summary>
 
-![六面演示和传感器读数实测](docs/看板实测.png)
+[查看旧版六面演示和传感器读数](https://github.com/showfaker1/inspection-platform/blob/04073d6/docs/看板实测.png)
 
 </details>
 
-## 三、下载完整项目
+## 三、下载旧版 v2.1.0
 
 | 文件 | 用途 |
 |---|---|
@@ -79,7 +175,7 @@
 
 两个 ZIP 都包含 `SHA256SUMS.txt`。请使用原始发布包进行分发，避免将运行过的目录、实际数据库、设备令牌或云密钥发给其他人。
 
-## 四、怎么启动
+## 四、旧版启动方式
 
 需要 **Windows x64 和 Python 3.13 x64**。安装 Python 时加入 PATH，将 ZIP 完整解压到本机可写目录，双击对应的启动文件。首次启动会自动准备虚拟环境并安装依赖。
 
@@ -113,11 +209,11 @@
 3. 通过可信方式把接收机生成的 `backend/instance/device-token.txt` 单独分发到对应采集机的 `client/device-token.txt`，然后双击 `client/start_camera.cmd`。
 4. 接收机在原看板上查看各路预览、归档和统计。断线后采集端会重连，断线期间的画面不会补传。详细设置见 [相机采集说明](client/README.md)。
 
-## 五、验证范围
+## 五、旧版验证范围
 
 已使用本机三个独立模拟采集进程进行浏览器联调，并分别通过 SQLite 和独立 PostgreSQL 16 测试库验收。真实相机、现场网络及真实 OSS 账号仍需部署后验证。系统接收外部检测结果，未内置现场缺陷识别算法。详见 [验收记录](docs/验收记录.md)。
 
-## 开发补充
+## 单站开发补充
 
 ### 单图接口示例
 

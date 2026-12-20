@@ -32,6 +32,8 @@ if not isinstance(keys, dict) or any(
 keys.setdefault(cfg.DEVICE_STATION, cfg.TOKEN)
 if len(set(keys.values())) != len(keys):
     raise RuntimeError("Use distinct station tokens")
+if cfg.DUAL and set(keys.values()).intersection(cfg.DUAL_TOKENS.values()):
+    raise RuntimeError("旧版工位令牌不能与双站设备共用")
 
 
 def authorize(request, station):
@@ -367,6 +369,10 @@ async def changes(request: Request):
             rows = await run_in_threadpool(repo.after, station, key)
             for row in rows:
                 key = row["id"]
+                # 双站追溯仅发给已登录操作员，不向旧采集令牌披露零件号和任务号。
+                # 内部游标仍推进，避免连续读取同一批被过滤的记录。
+                if row["kind"] == "dual" and request.headers.get("authorization"):
+                    continue
                 data = json.dumps(
                     dict(kind=row["kind"], station=station, **row["payload"]), ensure_ascii=False
                 )

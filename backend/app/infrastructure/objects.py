@@ -6,7 +6,7 @@ Local 和 OSS 都提供 write、read 两个方法，作用类似 Java 中同一�
 """
 
 import hashlib, os, secrets
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 from .. import settings as cfg
 
@@ -15,16 +15,30 @@ class StorageError(Exception):
     """封装 OSS 操作错误。main 中的异常处理器统一返回 502，避免向客户端暴露 SDK 请求详情。"""
 
 
+def storage_path(path):
+    """让 Windows 可在较深目录存取原图和备份，不改变对象键或系统长路径策略。"""
+    if os.name != "nt":
+        return path
+    absolute = str(path.absolute())
+    if absolute.startswith("\\\\?\\"):
+        return Path(absolute)
+    if absolute.startswith("\\\\"):
+        return Path("\\\\?\\UNC\\" + absolute[2:])
+    return Path("\\\\?\\" + absolute)
+
+
 class Local:
     """将归档内容放入当前实例的数据目录，以对象键作为相对路径。"""
 
     def __init__(self):
         """初始化本地存储根目录，已有的归档文件会保留。"""
-        self.root = cfg.DATA / "objects"
+        self.root = storage_path(cfg.DATA / "objects")
         self.root.mkdir(exist_ok=True, parents=True)
 
     def path(self, key):
         """解析最终路径并检查目录边界。工位访问权限由调用方另行校验。"""
+        if not key or "\\" in key or ":" in key or any(part in ("", ".", "..") for part in key.split("/")):
+            raise ValueError("invalid object path")
         # resolve 会展开上级目录和已有的符号链接，随后按路径组成部分检查归属。
         root = self.root.resolve()
         candidate = self.root / key
@@ -45,7 +59,7 @@ class Local:
         # 同名对象可能已损坏，比较实际摘要后再决定是否跳过写入。
         if p.exists() and hashlib.sha256(p.read_bytes()).digest() == hashlib.sha256(body).digest():
             return
-        tmp = p.with_suffix("." + secrets.token_hex(12) + ".tmp")
+        tmp = p.with_name("." + secrets.token_hex(12) + ".tmp")
         try:
             # xb 表示独占创建。flush 清空 Python 缓冲区，fsync 请求系统将文件数据写入磁盘。
             with tmp.open("xb") as f:

@@ -68,17 +68,27 @@ def run():
     parser.add_argument("--multi-demo", action="store_true", help="本机模拟三台采集电脑，使用单独数据库")
     parser.add_argument("--receiver", action="store_true", help="启用仅接收设备写入的局域网入口")
     parser.add_argument("--hik", action="store_true", help="同时启动本机海康相机，可搭配 --receiver 接收其他电脑")
+    dual = parser.add_mutually_exclusive_group()
+    dual.add_argument("--dual", action="store_true", help="B 机正式双工序平台，外接 A 机")
+    dual.add_argument("--dual-demo", action="store_true", help="隔离联调库，本机启动 A、B 两个模拟采集进程")
+    dual.add_argument("--dual-pair-demo", action="store_true", help="隔离联调库，B 机模拟，等待另一台电脑的模拟 A 端")
     parser.add_argument("--lan-ip", help="接收电脑的私网 IPv4，缺省时交互选择")
     parser.add_argument("--lan-port", type=int, default=8090, help="局域网上传端口")
     parser.add_argument("--open", action="store_true")
     parser.add_argument("--api-port", type=int, default=8765)
     parser.add_argument("--port", type=int, default=8080)
     args = parser.parse_args()
+    dual_mode = args.dual or args.dual_demo or args.dual_pair_demo
+    if dual_mode:
+        if args.hik or args.multi_demo or args.simulate or args.receiver:
+            parser.error("双站入口不能和旧模式组合启动")
+        args.receiver = not args.dual_demo
+        args.simulate = not args.dual
     if args.multi_demo:
         args.simulate = True
     if args.hik and args.simulate:
         parser.error("实机采集不能与模拟模式共用")
-    if args.receiver and args.simulate:
+    if args.receiver and args.simulate and not args.dual_pair_demo:
         parser.error("模拟模式仅限本机，接收端请用 start_receiver.cmd")
     if args.lan_ip and not args.receiver:
         parser.error("--lan-ip 仅和 --receiver 一起使用")
@@ -91,6 +101,9 @@ def run():
             if key.startswith(("INSPECT_", "OSS_")) or key == "DATABASE_URL":
                 env.pop(key)
         folder = ROOT / "simulation" / "multi" if args.multi_demo else ROOT / "simulation"
+        if dual_mode:
+            folder /= "dual-pair" if args.dual_pair_demo else "dual"
+            env["INSPECT_DUAL_DEMO"] = "1"
         env.update(
             INSPECT_MODE="simulation",
             INSPECT_ADMIN="demo",
@@ -113,7 +126,7 @@ def run():
         if env.get("INSPECT_MODE", "local") != "local":
             raise RuntimeError("本机入口仅接受 local。云端请用 deploy 目录的启动方案")
     lan = receiver_ip(args.lan_ip or env.get("INSPECT_LAN_IP")) if args.receiver else None
-    if args.multi_demo or (args.hik and not args.receiver):
+    if args.multi_demo or args.dual_demo or (args.hik and not args.receiver):
         # 复用现场接收入口，但只绑定回环地址，不接收任何其他电脑的数据。
         lan = "127.0.0.1"
     if lan:
@@ -147,6 +160,10 @@ def run():
     children = []
     hik = None
     stop_file = ROOT / ".stop-hik"
+    agents = {}
+    if dual_mode:
+        from dual_runtime import prepare_dual
+        dual_data, stop_file = prepare_dual(env, args)
 
     def start(argv, config):
         """复用当前 Python 解释器与虚拟环境，以模块方式启动一个子进程，登记到 children 供统一关闭。"""
@@ -206,7 +223,18 @@ def run():
                 env.get("INSPECT_DEVICE_STATION") or env.get("INSPECT_STATION", "ST-03"),
                 flush=True,
             )
-        if args.simulate:
+        if dual_mode:
+            # B 机同时承担平台和相机角色。SDK 在独立进程里运行，掉线不应带停看板。
+            from dual_runtime import agent_command
+            for stage in (("A", "B") if args.dual_demo else ("B",)):
+                argv, options = agent_command(stage, env, web_env, receiver_url, dual_data, stop_file)
+                agents[stage] = start(argv, options)
+                children.remove(agents[stage])
+            if args.simulate:
+                print("双工位模拟联调 · 独立数据库 · demo / DemoPreview2026!", flush=True)
+            else:
+                print("正式双工位 · 管理员", env.get("INSPECT_ADMIN", "admin"), "请使用现有密码，首次登录后请改密。", flush=True)
+        elif args.simulate:
             # 模拟器像现场采集端一样通过 HTTP 上传。它拿到设备令牌，访问不到浏览器 Session。
             client_env = dict(web_env, INSPECT_URL=url, INSPECT_TOKEN=env["INSPECT_TOKEN"])
             if args.multi_demo:
@@ -254,8 +282,12 @@ def run():
             webbrowser.open(front + "/login")
         # poll() 返回 None 表示进程仍在运行，任一服务退出都会结束本次联动启动。
         while all(p.poll() is None for p in children):
-            if hik and stop_file.exists():
+            if (hik or dual_mode) and stop_file.exists():
                 return
+            for stage, proc in list(agents.items()):
+                if proc.poll() is not None:
+                    print(f"{stage} 采集进程退出，平台继续运行。请检查相机和配置。", flush=True)
+                    agents.pop(stage)
             time.sleep(1)
         if hik and stop_file.exists():
             return
@@ -263,6 +295,14 @@ def run():
     except KeyboardInterrupt:
         pass
     finally:
+        if agents:
+            stop_file.touch()
+            for agent in agents.values():
+                try:
+                    agent.wait(timeout=18)
+                except subprocess.TimeoutExpired:
+                    agent.terminate()
+                    agent.wait(timeout=8)
         if hik and hik.poll() is None:
             # 让采集进程先停止取流、恢复临时曝光，再关闭接收端。
             stop_file.touch()

@@ -167,13 +167,18 @@ class LatestCamera:
                 self.stop.wait(delay)
                 delay = min(30, delay * 2)
 
-    def capture(self, archive=False):
-        """只取本次采样开始后收到的新帧，再在锁外压缩，避免重复上传断线前的旧图。"""
+    def fresh_frame(self):
+        """只取调用后收到的新帧，在锁外编码。单相机和双工位共享相同的新鲜度约束。"""
         start = monotonic()
         with self.changed:
             if not self.changed.wait_for(lambda: self.latest is not None and self.latest[0] >= start, 12):
                 raise RuntimeError("尚未收到新画面，请检查相机连接")
             _, stamp, pixels = self.latest
+        return stamp, pixels
+
+    def capture(self, archive=False):
+        """单相机模式保持海康和普通 USB 的原有编码设置。"""
+        stamp, pixels = self.fresh_frame()
         if self.hik:
             return stamp, hik_jpeg(pixels, archive)
         try:
